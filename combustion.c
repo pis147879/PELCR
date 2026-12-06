@@ -1211,13 +1211,18 @@ FunReceiveMessages() {
 #endif
 
 	if (size != 1) {
+		/* the message received is the one the probe found (a matched probe): an MPI_Recv from
+		   MPI_ANY_SOURCE could take another one, arrived in between (dd6 on iulia: the probe found
+		   a message of 1948 bytes and the receive waited forever for a big one) */
+		MPI_Message probed;
+
 		/*  int received_action_count=0; */
 		dataflag = 1;
-		MPI_Iprobe(MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &dataflag, &status);
+		MPI_Improbe(MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &dataflag, &probed, &status);
 		while (dataflag) {
 			maxdim = MESSAGE_BUFFER;
 
-			MPI_Recv(rbuf, maxdim, MPI_CHAR, MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &status);
+			MPI_Mrecv(rbuf, maxdim, MPI_CHAR, &probed, &status);
 			position = rbuf + sizeof(int);
 
 			memcpy((char *)&received_action_count, (char *)rbuf, sizeof(int));
@@ -1292,7 +1297,7 @@ FunReceiveMessages() {
 				PushIncomingMessage(0, &rm);
 #endif
 			}
-			MPI_Iprobe(MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &dataflag, &status);
+			MPI_Improbe(MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &dataflag, &probed, &status);
 		}
 	}
 
