@@ -45,10 +45,19 @@ def run_pelcr(plcr_path, exe, workdir, timeout=600, fires=0, use_gdb=False, need
         if fires:
             raise RuntimeError('-fires is not available through a backend')
         args += ['-frontend', os.environ['PELCR_BACKEND']]
+    # PELCR_SINK_NP=N: N ranks with the cold graph out of memory (PELCR_COLD_SINK, coldsink.c);
+    # the files of the ranks become the dump (pelcr_cold_to_json.py)
+    sink_np = int(os.environ.get('PELCR_SINK_NP', '0') or 0)
     if use_gdb:
         env.update(PELCR_INPUT=cmd, PELCR_DUMP_JSON=base + '.json', PELCR_NOFREE=nofree_lib())
         run = ['gdb', '-q', '-batch', '-x', os.path.join(HERE, 'pelcr_gdb_dump.py'), '--args'] + args
         stdin = ''
+    elif sink_np:
+        sinkdir = base + '-cold'
+        subprocess.run(['rm', '-rf', sinkdir])
+        env.update(PELCR_COLD_SINK=sinkdir)
+        run = ['mpirun', '--oversubscribe', '-np', str(sink_np)] + args
+        stdin = ' < %s' % cmd
     else:
         run = args + ['-readback', base + '.json']
         stdin = ' < %s' % cmd
@@ -68,6 +77,9 @@ def run_pelcr(plcr_path, exe, workdir, timeout=600, fires=0, use_gdb=False, need
         raise RuntimeError('PELCR parse error, see %s' % (base + '.log'))
     if 'weight too long' in head:
         raise RuntimeError('weight longer than MAXLETTERS letters, see %s' % (base + '.log'))
+    if sink_np and os.path.isdir(base + '-cold'):
+        subprocess.run([sys.executable, os.path.join(HERE, 'pelcr_cold_to_json.py'), base + '-cold', '--term', '0',
+                        '-o', base + '.json'], stdout=subprocess.DEVNULL)
     if need_dump and not os.path.exists(base + '.json'):
         raise RuntimeError('no graph dump, see %s' % (base + '.log'))
     return base + '.json', base + '.log', time.time() - t0

@@ -1395,6 +1395,10 @@ FunInteraction() {
 					node *sourceaddress;
 					edge e;
 					e = msg.vsource;
+					if (cold_sink && (e.sto == OUT)) { /* a cold node sends no EOT (h/coldsink.h) */
+						ColdSinkEot();
+						break;
+					}
 					sourceaddress = StoreBookedAddress(e.creator, (long)e.source, e.sto);
 					EotArrival(sourceaddress, msg.side);
 				} break;
@@ -1405,7 +1409,8 @@ FunInteraction() {
 
 				case COLD_TAG:
 					/* the node is the source of an edge that points to a cold node (SendColdNotice) */
-					StoreBookedAddress((msg.vtarget).creator, (long)(msg.vtarget).source, OUT);
+					if (!cold_sink)
+						StoreBookedAddress((msg.vtarget).creator, (long)(msg.vtarget).source, OUT);
 					break;
 
 				case ADD_TAG:
@@ -1417,6 +1422,12 @@ FunInteraction() {
 					 the principal conclusion of the proof net, so it is the
 					 starting point of the read_back procedure */
 
+					if (cold_sink && (msg.vtarget.sto == OUT)) { /* the final graph, out of memory */
+						if (rank == principal_rank)
+							ColdSinkPrincipal(&msg);
+						ColdSinkEdge(&msg);
+						break;
+					}
 					targetaddress
 					    = StoreBookedAddress((msg.vtarget).creator, (long)(msg.vtarget).source, msg.vtarget.sto);
 					if ((rank == principal_rank) && (principal == 0)) {

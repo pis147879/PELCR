@@ -40,6 +40,7 @@
 #include "buildgraph.h"
 #include "rev.h"
 #include "channel.h"
+#include "coldsink.h"
 
 #ifdef PELCR_DEFINE_GLOBALS
 #define PELCR_EXTERN

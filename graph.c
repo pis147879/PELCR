@@ -132,6 +132,8 @@ PropagateColdToSourceEndpoints(edge *P) {
 	for (; P != NULL; P = P->vector) {
 		if (P->sign == REVSIGN)
 			continue;
+		if (cold_sink && (P->sto == OUT)) /* its source is cold already (a key, h/coldsink.h) */
+			continue;
 		P->sto = OUT;
 		if (P->rankpuit == rank)
 			StoreBookedAddress(P->creator, (long)P->source, OUT);
@@ -366,7 +368,7 @@ AddEdge(node *S, int rk, node *nS, int sto, const weight *w, int c, int polarity
 		if (rk != rank)
 			SendColdNotice(rk, c, nS);
 	}
-	if (sto == OUT) {
+	if ((sto == OUT) && !cold_sink) {
 		if (rk == rank)
 			StoreBookedAddress(c, (long)nS, OUT);
 	}

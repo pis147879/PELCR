@@ -118,6 +118,12 @@ SendCreateNewNode(int dest, int sto, edge *nS) {
 #ifdef _DEBUG
 		DEBUG_DISTRIBUTION fprintf(logfile, "IN) AutoREF: [%p] created\n", nS->source);
 #endif
+	} else if ((dest == rank) && (sto == OUT) && cold_sink) {
+		/* the cold graph is out of memory (h/coldsink.h): a key, never dereferenced */
+		nS->source = (node *)ColdSinkNewKey();
+		nS->rankpuit = rank;
+		nS->creator = rank;
+		nS->sto = OUT;
 	} else if ((dest == rank) && (sto == OUT)) {
 		nS->source = CreateNewNode(G.cold);
 		G.cold = nS->source;

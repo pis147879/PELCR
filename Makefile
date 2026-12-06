@@ -3,9 +3,9 @@ include Makefile.head
 ################ common part
 
 BUILDDIR    = build
-OBJECTS     = $(BUILDDIR)/parser.tab.o $(BUILDDIR)/lex.yy.o $(BUILDDIR)/read_back.o $(BUILDDIR)/dvm.o $(BUILDDIR)/io.o $(BUILDDIR)/graph.o $(BUILDDIR)/symbolic.o $(BUILDDIR)/weight.o $(BUILDDIR)/message.o $(BUILDDIR)/rev.o $(BUILDDIR)/channel.o $(BUILDDIR)/distribution.o $(BUILDDIR)/print.o $(BUILDDIR)/main.o $(BUILDDIR)/buildgraph.o $(BUILDDIR)/combustion.o $(BUILDDIR)/globals.o
+OBJECTS     = $(BUILDDIR)/parser.tab.o $(BUILDDIR)/lex.yy.o $(BUILDDIR)/read_back.o $(BUILDDIR)/dvm.o $(BUILDDIR)/io.o $(BUILDDIR)/graph.o $(BUILDDIR)/symbolic.o $(BUILDDIR)/weight.o $(BUILDDIR)/message.o $(BUILDDIR)/rev.o $(BUILDDIR)/channel.o $(BUILDDIR)/coldsink.o $(BUILDDIR)/distribution.o $(BUILDDIR)/print.o $(BUILDDIR)/main.o $(BUILDDIR)/buildgraph.o $(BUILDDIR)/combustion.o $(BUILDDIR)/globals.o
 PARSERSRC = lex.yy.c parser.tab.c
-SRCS      = lex.yy.c parser.tab.c $(COMPILINGRDIR)read_back.c $(COMPILINGRDIR)dvm.c  $(COMPILINGRDIR)io.c $(COMPILINGRDIR)graph.c $(COMPILINGRDIR)symbolic.c $(COMPILINGRDIR)weight.c $(COMPILINGRDIR)message.c $(COMPILINGRDIR)rev.c $(COMPILINGRDIR)channel.c $(COMPILINGRDIR)distribution.c $(COMPILINGRDIR)print.c $(COMPILINGRDIR)main.c $(COMPILINGRDIR)buildgraph.c $(COMPILINGRDIR)combustion.c $(COMPILINGRDIR)globals.c
+SRCS      = lex.yy.c parser.tab.c $(COMPILINGRDIR)read_back.c $(COMPILINGRDIR)dvm.c  $(COMPILINGRDIR)io.c $(COMPILINGRDIR)graph.c $(COMPILINGRDIR)symbolic.c $(COMPILINGRDIR)weight.c $(COMPILINGRDIR)message.c $(COMPILINGRDIR)rev.c $(COMPILINGRDIR)channel.c $(COMPILINGRDIR)coldsink.c $(COMPILINGRDIR)distribution.c $(COMPILINGRDIR)print.c $(COMPILINGRDIR)main.c $(COMPILINGRDIR)buildgraph.c $(COMPILINGRDIR)combustion.c $(COMPILINGRDIR)globals.c
 
 GMLDIR      = GML
 LOGDIR      = LOGS
@@ -265,6 +265,10 @@ nf:
 	@python3 agents/readback/pelcr_c_readback.py $(if $(filter-out 0,$(FIRES)),--partial) $(RUNDIR)/$(RUNNAME).json
 
 # make bench TESTFILE=dd6.plcr NPS="1 16" LIMIT=3600
+# With PELCR_COLD_SINK=count in the environment the final graph (the cold nodes, about three quarters of
+# the memory of dd6) does not stay in memory: its edges are only counted (h/coldsink.h); with
+# PELCR_COLD_SINK=<dir> each rank writes them in <dir>, and agents/readback/pelcr_cold_to_json.py makes the
+# read-back dump.  Pure terms and terms with choices only.
 # For every number of ranks in NPS: status (completed, queue full, time limit, stopped), elapsed time,
 # peak memory (sum of the resident memory of the PELCR processes of this user on this machine, sampled
 # every second) and the work done: compositions, nodes, family reductions (final statistics, or the

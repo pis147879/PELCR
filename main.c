@@ -231,6 +231,7 @@ main(int argc, char **argv) {
 	MPI_Comm_size(MPI_COMM_WORLD, &size);
 	MPI_Comm_rank(MPI_COMM_WORLD, &rank);
 	ResetLightProcessPolicy();
+	ColdSinkInit(); /* PELCR_COLD_SINK (h/coldsink.h) */
 
 	/*if(size==1)outbuffer= &incoming;*/
 	InitPendingBuffers();

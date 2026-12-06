@@ -338,6 +338,11 @@ void
 read_back(node *principal) {
 	const char *env = getenv("PELCR_READBACK_JSON");
 
+	if (cold_sink) { /* the final graph is out of memory (h/coldsink.h) */
+		ColdSinkClose();
+		return;
+	}
+
 	printf("(%d) ********** principal port address %p\n", rank, (void *)principal);
 	const char *genv = getenv("PELCR_FINAL_GML");
 

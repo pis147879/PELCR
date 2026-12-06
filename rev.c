@@ -145,8 +145,9 @@ RevFilterAdd(struct messaggio *m, node *n) {
 	   address is then a pointer: StoreBookedAddress), else the one the message carries */
 	/* unary: the edge is the last one of its side (EOTADD_TAG) and the side has no other edge */
 	if (rev_eligible(m->vsource.creator, m->vsource.side,
-	                 (m->vsource.creator == rank && m->vsource.rankpuit == rank) ? ((node *)m->vsource.source)->sto
-	                                                                           : m->vsource.sto,
+	                 (m->vsource.sto != OUT && m->vsource.creator == rank && m->vsource.rankpuit == rank)
+	                     ? ((node *)m->vsource.source)->sto
+	                     : m->vsource.sto, /* a cold source stays cold (and may be a key, h/coldsink.h) */
 	                 n, MessageWeight(m),
 	                 (m->tpy == EOTADD_TAG) && (rev_edges((m->side == LEFT) ? n->left.vector : n->right.vector) == 0))) {
 		rev_send(m->vsource.rankpuit, m->vsource.creator, m->vsource.source, m->vsource.sto, m->vsource.side, m, n,
