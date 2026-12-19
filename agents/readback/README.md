@@ -36,8 +36,9 @@ Conversioni dalle convenzioni di PELCR (C) a quelle di ND-PELCR:
 ## Requisiti
 
 - un eseguibile PELCR a un solo rank (es. `build/combustion.linux` da `Makefile.linux`); gdb solo con `--gdb`;
-- il codice Python di ND-PELCR: `NDPELCR_PYTHON=.../code/ND-VM-PELCR/python`, altrimenti viene cercato
-  in `~/marco.live/TEX/2026/ND-PELCRVM2/...` e in `~/mnt/ND-PELCRVM2/...`.
+- il decoder ND-PELCR è vendorizzato in `agents/readback/vendor/` (sorgente `0f17c0f2`), quindi non serve più
+  una copia esterna per il read-back; `NDPELCR_PYTHON=.../code/ND-VM-PELCR/python` resta disponibile come
+  override, seguito dai percorsi storici `~/marco.live/TEX/2026/ND-PELCRVM2/...` e `~/mnt/ND-PELCRVM2/...`.
 
 ## Uso
 

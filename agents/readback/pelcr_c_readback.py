@@ -30,8 +30,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def find_nd_python():
+    bundled = os.path.join(HERE, 'vendor', 'ND-VM-PELCR', 'python')
     env = os.environ.get('NDPELCR_PYTHON')
-    cands = [env] if env else []
+    cands = [bundled]
+    if env:
+        cands.append(env)
     cands.append(os.path.expanduser(
         '~/marco.live/TEX/2026/ND-PELCRVM2/ND-PELCRVM.github/code/ND-VM-PELCR/python'))
     cands.append(os.path.join(os.path.expanduser('~'), 'mnt', 'ND-PELCRVM2', 'ND-PELCRVM.github',
@@ -39,7 +42,7 @@ def find_nd_python():
     for c in cands:
         if c and os.path.isfile(os.path.join(c, 'pelcr_readback.py')):
             return c
-    raise SystemExit('pelcr_readback.py not found: set NDPELCR_PYTHON to code/ND-VM-PELCR/python')
+    raise SystemExit('bundled pelcr_readback.py not found; set NDPELCR_PYTHON to an override path')
 
 
 def find_review(nd):
