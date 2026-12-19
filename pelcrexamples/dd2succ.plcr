@@ -1,0 +1,7 @@
+// (((delta)(delta)two)F1)0 with F1 = succ: 256, 18 families.  At 4 and 8 ranks with PELCR_REV=1
+// 0882246 went into a segfault in RevArrive in about one run in ten (fixed by addrev-order).
+#def delta = \x.(x)x ;
+#def two = \f.\x.(f)(f)x ;
+#def F1 = \x.succ(x) ;
+(((delta)(delta)two)F1)0 ;
+#quit ;

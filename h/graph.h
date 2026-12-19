@@ -54,6 +54,7 @@ typedef struct edge {
 	int side;
 	int rankpuit;
 	int creator;
+	int revkeep;   /* its source waits for an ADDREV from this node: the edge is not moved (rev.c) */
 	weight weight; /* last: its letters follow the edge in memory (h/weight.h, NewReference) */
 } edge;
 

@@ -763,9 +763,11 @@ ThreadInteraction() {
 
 					targetaddress
 					    = StoreBookedAddress((msg.vtarget).creator, (long)(msg.vtarget).source, msg.vtarget.sto);
-					RevFilterAdd(&msg, targetaddress);
+					int revkeep = RevFilterAdd(&msg, targetaddress);
 					e = msg.vsource;
 					AddEdge(targetaddress, e.rankpuit, e.source, e.sto, MessageWeight(&msg), e.creator, msg.side, e.side);
+					if (revkeep) /* the edge just stored, first of its side (AddEdge): see RevFilterAdd */
+						((msg.side == LEFT) ? targetaddress->left.vector : targetaddress->right.vector)->revkeep = 1;
 
 					EdgeArrival(targetaddress, &msg);
 					/*            DEBUG Print(G,&incoming,edge_compositions); */

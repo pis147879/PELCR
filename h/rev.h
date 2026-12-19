@@ -27,7 +27,7 @@
 #endif
 
 int RevEnabled(void);
-void RevFilterAdd(struct messaggio *m, node *n);
+int RevFilterAdd(struct messaggio *m, node *n);
 void RevArrive(struct messaggio *m);
 void RevPrintStats(void);
 void RevNoteCold(node *v);

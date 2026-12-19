@@ -25,7 +25,10 @@
    future) only changes the weight of A into BA (first B, then A), and A goes on normally: if it is
    unary too, it stays at v with weight 1 and (BA, ADDREV) goes on to its source.  The counter-edges
    moved to v compose there with BA.  ADDREV reaches v before the counter-edges moved by the edge of
-   weight 1 (the messages from a process to another keep their order, as for the EOT).
+   weight 1 (the messages from a process to another keep their order, as for the EOT).  For this the
+   edge of weight 1 is never moved itself by the one-optimization (revkeep, h/graph.h): moved to the
+   source c of a counter-edge, its residuals and its EOT would reach v from the process of c, and on
+   several processes they could arrive before ADDREV (v removed, or A composed without B).
 
    The mechanism is not applied when the source or the target of B is cold (the source is then a
    node of the final graph, where the paths between its two out-edges must keep the weight B), to
@@ -119,15 +122,18 @@ rev_send(int rk, int creator, node *source, int sto, int sside, const struct mes
 
 /* an edge arrives at n (ADD_TAG), before it is stored: the ADDREV of n on the other side change its
    weight (in their order of arrival: the list keeps the last one first), then a unary edge stays
-   with weight 1 and its ADDREV goes to its source */
-void
+   with weight 1 and its ADDREV goes to its source.  The result is 1 when the edge stays: the caller
+   marks it (revkeep), and the one-optimization never moves it to another node, because its EOT and
+   its residuals must reach the source after the ADDREV, from this process (messages between two
+   processes keep their order; moved, they would leave from the process of another node). */
+int
 RevFilterAdd(struct messaggio *m, node *n) {
 	edge *revs[64], *e;
 	int k, nr = 0;
 	wbuf t;
 
 	if (!RevEnabled())
-		return;
+		return 0;
 	for (e = (m->side == LEFT) ? n->right.vector : n->left.vector; e != NULL; e = e->vector)
 		if (e->sign == REVSIGN) {
 			if (nr == 64) {
@@ -154,7 +160,9 @@ RevFilterAdd(struct messaggio *m, node *n) {
 		         m->side, MessageWeight(m));
 		WeightSetOne(&t.h);
 		MessageSetWeight(m, &t.h);
+		return 1;
 	}
+	return 0;
 }
 
 /* the edge p of the list *pp gets the weight w (its letters follow the edge: a new edge) */
@@ -173,6 +181,7 @@ rev_reweight(edge **pp, edge *p, const weight *w) {
 	q->side = p->side;
 	q->rankpuit = p->rankpuit;
 	q->creator = p->creator;
+	q->revkeep = p->revkeep;
 	WeightCopy(&q->weight, w);
 	*pp = q;
 	free(p);
@@ -212,6 +221,7 @@ RevArrive(struct messaggio *m) {
 
 	for (p = so->vector; p != NULL; p = p->vector) {
 		wbuf t;
+		int keep = 0;
 		if (p->sign == REVSIGN)
 			continue;
 		WeightConcat(&r->weight, &p->weight, &t.h);
@@ -227,8 +237,11 @@ RevArrive(struct messaggio *m) {
 			rev_send(p->rankpuit, p->creator, p->source, p->sto, p->side, &a, v, (m->side == LEFT) ? RIGHT : LEFT, &t.h);
 			rev_forwarded++;
 			WeightSetOne(&t.h);
+			keep = 1;
 		}
 		p = rev_reweight(&so->vector, p, &t.h);
+		if (keep) /* its source waits for (BA, ADDREV): see RevFilterAdd */
+			p->revkeep = 1;
 	}
 }
 

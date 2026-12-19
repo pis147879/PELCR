@@ -932,7 +932,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
 		if (!outp) {
 			TRACING fprintf(logfile, "NULL(%d)\n", outp);
 			failed_compositions++;
-		} else if (isone(&pos.h) && !((XJ->sto == OUT) && (XI->sto != OUT))) {
+		} else if (isone(&pos.h) && !((XJ->sto == OUT) && (XI->sto != OUT)) && !XI->revkeep) {
 			/* the optimization of one would give the source of XI, hot, an edge toward the source of XJ,
 			   cold: not done (a fire creates a cold node instead), so that no node becomes cold after its
 			   creation; from a cold source it is done */
@@ -958,7 +958,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
 				StoreMessage(&m, XJ, XI, &neg.h, XI->sto, XI->side);
 			CombustionSend(&m, done);
 			XI->sign = MINUS;
-		} else if (isone(&neg.h) && !((XI->sto == OUT) && (XJ->sto != OUT))) {
+		} else if (isone(&neg.h) && !((XI->sto == OUT) && (XJ->sto != OUT)) && !XJ->revkeep) {
 			// DEBUG Print(G,edge_compositions);
 			TRACING {
 				fprintf(logfile, "OPT %s\n", WeightToString(&pos.h, ws1, sizeof(ws1)));
@@ -1435,10 +1435,12 @@ FunInteraction() {
 						TRACING printf("(%d) ********** principal port address %p\n", rank, principal);
 					};
 
-					RevFilterAdd(&msg, targetaddress);
+					int revkeep = RevFilterAdd(&msg, targetaddress);
 					e = msg.vsource;
 
 					AddEdge(targetaddress, e.rankpuit, e.source, e.sto, MessageWeight(&msg), e.creator, msg.side, e.side);
+					if (revkeep) /* the edge just stored, first of its side (AddEdge) */
+						((msg.side == LEFT) ? targetaddress->left.vector : targetaddress->right.vector)->revkeep = 1;
 
 					//		DEBUG       printf("(%d) before combustion\n",rank);
 					//		DEBUG       fflush(stdout);
