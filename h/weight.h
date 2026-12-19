@@ -59,7 +59,9 @@ typedef long long wexp; /* an index of the exponential */
 #define L_X 5
 #define L_BANG 6 /* "!n" of the string form, only inside the product (symbolic.c): n in the index field */
 
-#define WEXP_MAX ((1LL << 40) - 1)
+#define WEXP_MAX ((1LL << 39) - 1) /* EXPERIMENT: bit 42 is the safeness tag */
+#define L_UNSAFE ((letter)1 << 42)
+#define LETTER_UNSAFE(x) (((x) & L_UNSAFE) != 0)
 #define LETTER_KIND(x) ((int)((x)&7u))
 #define LETTER_EXP(x) ((wexp)(((x) >> 3) & (letter)WEXP_MAX))
 #define LETTER_PAYLOAD(x) ((x) >> 43)
@@ -105,6 +107,7 @@ _Static_assert(offsetof(wbuf, l) == sizeof(weight), "wbuf: letters right after t
 #define W_NLETTERS(w) ((int)(w)->n1 + (W_IS_PAIR(w) ? (int)(w)->n0 : 0))
 #define W_BYTES(w) (sizeof(weight) + (size_t)W_NLETTERS(w) * sizeof(letter))
 
+void SafeTagCancel(weight *w, int unsafe); /* EXPERIMENT (symbolic.c) */
 extern long max_weight_length; /* the largest number of letters of a weight (statistics) */
 
 void WeightSetOne(weight *w);

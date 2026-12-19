@@ -68,7 +68,7 @@ PELCR_EXTERN int schedule;
 PELCR_EXTERN int pflag;
 
 PELCR_EXTERN int traceflag, inflag, outflag, verflag, dumpflag;
-PELCR_EXTERN long failed_compositions, processed_actions, edge_compositions, family_reductions;
+PELCR_EXTERN long failed_compositions, processed_actions, edge_compositions, addrev_compositions, family_reductions;
 PELCR_EXTERN int local_family_reductions;
 PELCR_EXTERN long fires, loops, prnsteps, one_optimizations;
 PELCR_EXTERN int laddtest, leottest;

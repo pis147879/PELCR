@@ -70,6 +70,7 @@ main(int argc, char **argv) {
 	failed_compositions = 0;
 	processed_actions = 0;
 	edge_compositions = 0;
+	addrev_compositions = 0;
 	fires = 0;
 	loops = 0;
 	prnsteps = 1;

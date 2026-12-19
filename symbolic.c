@@ -441,6 +441,7 @@ product_external(const letter *a, int na, const letter *b, int nb, tokbuf *a1, t
 
 /* a^* b = b1 a1^* on two words in token form; 0 if a^* b = 0.  The return value tells
    which rule applied (40, 42: change of polarity, see NodeCombustion). */
+static long spec_hit_annihil = 0, spec_hit_zero = 0, spec_marked = 0; /* EXPERIMENT */
 static int
 product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b1) {
 	letter ha, hb, tmp[MAXTOK];
@@ -460,6 +461,14 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 	hb = b[0];
 	ka = LETTER_KIND(ha);
 	kb = LETTER_KIND(hb);
+	if (ka != L_BANG && kb != L_BANG && (LETTER_UNSAFE(ha) || LETTER_UNSAFE(hb))) {
+		/* EXPERIMENT (PELCR_SAFE=4): a marked lower letter of a cancellable run meets a letter at its
+		   own level: the speculative cancellation would have to be dissolved here */
+		if (IS_GEN_LETTER(ha) && IS_GEN_LETTER(hb) && ka == kb && GEN_INDEX(ha) == GEN_INDEX(hb))
+			spec_hit_annihil++;
+		else
+			spec_hit_zero++;
+	}
 
 	if (((ka == L_P) && (kb == L_P)) || ((ka == L_Q) && (kb == L_Q))) {
 		if (product1(a + 1, na - 1, b + 1, nb - 1, a1, b1)) {
@@ -688,6 +697,211 @@ classical_tokens(weight *w, const tokbuf *r) {
 	w->one = 0;
 }
 
+
+/* ---- EXPERIMENT (cloud copy, 2026-12-14, not in the repo): safe rules (1)-(2) of
+   Asperti-Chroboczek on adjacent letters of a word.  The letters of a word are met from
+   the left, so the left letter is the lower operator.  A bracket w(i,2) at index m followed
+   by a croissant w(j,0) at index m (rule 2) or m+1 (rule 1) has no effect on the levels of
+   anything that crosses it, except at the level of the lower bracket: with the bracket
+   assumed safe, the pair is deleted.  PELCR_SAFE=1 enables it. ---- */
+static int safe_mode = -1;
+static long safe_cancel_count = 0, safe_one_count = 0, safe_kept1 = 0;
+static long safe_tagged_unsafe;
+
+static void
+safe_report(void) __attribute__((destructor));
+static void
+safe_report(void) {
+	if (safe_mode == 4)
+		fprintf(stderr, "(0) SPEC RUNS         :  %ld lower letters marked; met at their own level: %ld annihilations, %ld zeros\n",
+		        spec_marked, spec_hit_annihil, spec_hit_zero);
+	if (safe_mode > 0)
+		fprintf(stderr, "(0) SAFE RULES        :  %ld runs deleted, %ld weights become 1, %ld kept (would be 1), %ld letters tagged unsafe\n",
+		        safe_cancel_count, safe_one_count, safe_kept1, safe_tagged_unsafe);
+}
+
+
+/* PELCR_SAFE=2: count only.  Adjacent pairs of w letters in the new weights, by
+   (lift of the left letter, lift of the right letter, index difference), and the weights. */
+#define SH_MAXL 8
+#define SH_MAXD 8
+static long sh_pairs[SH_MAXL + 1][SH_MAXL + 1][SH_MAXD + 1], sh_weights = 0, sh_wpairs = 0;
+static long sh_lenw[6];
+static void
+safe_histo(const letter *l, int n) {
+	int i, nw = 0;
+	sh_weights++;
+	for (i = 0; i < n; i++)
+		if (LETTER_KIND(l[i]) == L_W)
+			nw++;
+	sh_lenw[nw < 5 ? nw : 5]++;
+	for (i = 0; i + 1 < n; i++) {
+		letter x = l[i], y = l[i + 1];
+		if (LETTER_KIND(x) == L_W && LETTER_KIND(y) == L_W) {
+			long e1 = GEN_LIFT(x), e2 = GEN_LIFT(y);
+			wexp d = LETTER_EXP(y) - LETTER_EXP(x);
+			if (e1 > SH_MAXL) e1 = SH_MAXL;
+			if (e2 > SH_MAXL) e2 = SH_MAXL;
+			if (d > SH_MAXD) d = SH_MAXD;
+			sh_pairs[e1][e2][d]++;
+			sh_wpairs++;
+		}
+	}
+}
+static void
+safe_histo_report(void) __attribute__((destructor));
+static void
+safe_histo_report(void) {
+	int a, b, d, k;
+	if (safe_mode != 2)
+		return;
+	fprintf(stderr, "(0) SAFE HISTO weights %ld, adjacent w-w pairs %ld; weights by number of w letters:", sh_weights, sh_wpairs);
+	for (k = 0; k < 6; k++)
+		fprintf(stderr, " %d%s:%ld", k, k == 5 ? "+" : "", sh_lenw[k]);
+	fprintf(stderr, "\n");
+	for (a = 0; a <= SH_MAXL; a++)
+		for (b = 0; b <= SH_MAXL; b++)
+			for (d = 0; d <= SH_MAXD; d++)
+				if (sh_pairs[a][b][d] * 1000 >= sh_wpairs && sh_pairs[a][b][d] > 0)
+					fprintf(stderr, "(0) SAFE HISTO pair lifts (%d,%d) dm %d%s: %ld\n", a, b, d, d == SH_MAXD ? "+" : "", sh_pairs[a][b][d]);
+}
+
+static void
+safe_cancel(weight *w) {
+	letter *l;
+	int i, j, n, changed, n0;
+	if (safe_mode < 0) {
+		const char *e = getenv("PELCR_SAFE");
+		safe_mode = e ? atoi(e) : 0;
+	}
+	if (safe_mode <= 0 || W_IS_PAIR(w))
+		return;
+	l = WLETTERS(w);
+	n = n0 = w->n1;
+	letter saved[MAXLETTERS];
+	int keep1 = getenv("PELCR_SAFE_KEEP1") && atoi(getenv("PELCR_SAFE_KEEP1"));
+	if (keep1)
+		memcpy(saved, l, (size_t)n * sizeof(letter));
+	if (safe_mode == 2) {
+		safe_histo(l, n);
+		return;
+	}
+	if (safe_mode == 4) {
+		for (i = 0; i + 1 < n; i++) {
+			wexp mi = LETTER_EXP(l[i]), off = 0, T = mi;
+			if (LETTER_KIND(l[i]) != L_W || LETTER_UNSAFE(l[i]))
+				continue;
+			for (j = i; j < n && LETTER_KIND(l[j]) == L_W; j++) {
+				wexp t = LETTER_EXP(l[j]) - off;
+				if (t > T)
+					T = t;
+				if (T > mi)
+					break;
+				off += (wexp)GEN_LIFT(l[j]) - 1;
+				if (j > i && off == 0) {
+					l[i] |= L_UNSAFE;
+					spec_marked++;
+					break;
+				}
+			}
+		}
+		return;
+	}
+	if (safe_mode == 3) {
+		/* a run x_i .. x_j of w letters with net offset 0 whose band is the level of x_i only:
+		   B = m_i (canonical order), T = max_t (m_t - sum_{s<t} (e_s - 1)) must be m_i */
+		do {
+			changed = 0;
+			for (i = 0; i + 1 < n && !changed; i++) {
+				wexp mi = LETTER_EXP(l[i]), off = 0, T = mi;
+				if (LETTER_KIND(l[i]) != L_W || LETTER_UNSAFE(l[i]))
+					continue;
+				for (j = i; j < n && LETTER_KIND(l[j]) == L_W; j++) {
+					wexp t = LETTER_EXP(l[j]) - off;
+					if (j > i && LETTER_UNSAFE(l[j - 1]))
+						break;
+					if (t > T)
+						T = t;
+					if (T > mi)
+						break;
+					off += (wexp)GEN_LIFT(l[j]) - 1;
+					if (j > i && off == 0) {
+						int k, len = j - i + 1;
+						for (k = i; k + len < n; k++)
+							l[k] = l[k + len];
+						n -= len;
+						changed = 1;
+						safe_cancel_count++;
+						break;
+					}
+				}
+			}
+		} while (changed);
+		if (keep1 && n == 0 && n0 > 0) {
+			memcpy(l, saved, (size_t)n0 * sizeof(letter));
+			n = n0;
+			safe_kept1++;
+		}
+		if (n != n0) {
+			w->n1 = n;
+			if (n == 0)
+				safe_one_count++;
+		}
+		return;
+	}
+	do {
+		changed = 0;
+		for (i = 0; i + 1 < n; i++) {
+			letter x = l[i], y = l[i + 1];
+			if (LETTER_KIND(x) == L_W && LETTER_KIND(y) == L_W && GEN_LIFT(x) == 2 &&
+			    GEN_LIFT(y) == 0 && !LETTER_UNSAFE(x)) {
+				wexp m1 = LETTER_EXP(x), m2 = LETTER_EXP(y);
+				if (m2 == m1 || m2 == m1 + 1) {
+					for (j = i; j + 2 < n; j++)
+						l[j] = l[j + 2];
+					n -= 2;
+					changed = 1;
+					safe_cancel_count++;
+					break;
+				}
+			}
+		}
+	} while (changed);
+	if (keep1 && n == 0 && n0 > 0) {
+		memcpy(l, saved, (size_t)n0 * sizeof(letter));
+		n = n0;
+		safe_kept1++;
+	}
+	if (n != n0) {
+		w->n1 = n;
+		if (n == 0)
+			safe_one_count++;
+	}
+}
+
+
+/* EXPERIMENT: the residual w of an edge that is (or may be) duplicated gets all its letters
+   tagged unsafe; then the safe rules act on it */
+void
+SafeTagCancel(weight *w, int unsafe) {
+	if (safe_mode < 0) {
+		const char *e = getenv("PELCR_SAFE");
+		safe_mode = e ? atoi(e) : 0;
+	}
+	if (safe_mode <= 0 || W_IS_PAIR(w))
+		return;
+	if (unsafe) {
+		letter *l = WLETTERS(w);
+		int k;
+		for (k = 0; k < (int)w->n1; k++)
+			if (LETTER_KIND(l[k]) == L_W && !LETTER_UNSAFE(l[k])) {
+				l[k] |= L_UNSAFE;
+				safe_tagged_unsafe++;
+			}
+	}
+	safe_cancel(w);
+}
+
 /* stable form in Lambda*_nd: a^* b = b1 a1^* (0 if a^* b = 0); a1 and b1 have room for
    MAXLETTERS letters */
 int
@@ -786,6 +1000,22 @@ WeightConcat(const weight *b, const weight *a, weight *out) {
 		out->n0 = W_CLASSICAL;
 		out->t1 = t1;
 		out->one = 0;
+		if (getenv("PELCR_SAFE_CONCAT") && atoi(getenv("PELCR_SAFE_CONCAT"))) {
+			if (getenv("PELCR_SAFE_CONCAT_TAG") && atoi(getenv("PELCR_SAFE_CONCAT_TAG"))) {
+				letter *ol = WLETTERS(out);
+				int k;
+				/* the letters of b are those of the unary B, applied to every A: unsafe */
+				for (k = 0; k < (int)out->n1; k++) {
+					int fromb = 0, q;
+					for (q = 0; q < (int)b->n1; q++)
+						if (GEN_INDEX(WLETTERS_C(b)[q]) == GEN_INDEX(ol[k]) && LETTER_KIND(ol[k]) == L_W)
+							fromb = 1;
+					if (fromb)
+						ol[k] |= L_UNSAFE;
+				}
+			}
+			safe_cancel(out);
+		}
 		return;
 	}
 	nb0 = component0(b, c);

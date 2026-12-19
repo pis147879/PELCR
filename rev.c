@@ -146,6 +146,7 @@ RevFilterAdd(struct messaggio *m, node *n) {
 		WeightConcat(&revs[k]->weight, MessageWeight(m), &t.h);
 		MessageSetWeight(m, &t.h);
 		rev_applied++;
+		addrev_compositions++;
 	}
 	/* the present storage of the source, when it is a node of this process created here (its
 	   address is then a pointer: StoreBookedAddress), else the one the message carries */
@@ -226,6 +227,7 @@ RevArrive(struct messaggio *m) {
 			continue;
 		WeightConcat(&r->weight, &p->weight, &t.h);
 		rev_applied++;
+		addrev_compositions++;
 		/* unary: the side of p is complete and has only p; p not discharged yet (it can still be
 		   composed: its EOT has not been sent) */
 		if (rev_eligible(p->creator, p->side, p->sto, v, &t.h,

@@ -720,7 +720,8 @@ OpenStatsFile(void) {
 		        "# wall_epoch time rank loops processed_actions edge_compositions fires one_optimizations failed_compositions graph_nodes hot_nodes cold_nodes nhot pending_actions "
 		        "graph_edges local_pending incoming_pending incoming_buffer_capacity incoming_buffer_pct incoming_buffer_hwm incoming_buffer_hwm_pct "
 		        "incoming_buffer_max_slots incoming_buffer_max_hwm outgoing_pending global_physical_msgs nTickSend nFullSend "
-		        "incoming_buffer_capacity_hwm incoming_buffer_grow_count incoming_buffer_shrink_count incoming_buffer_max_capacity\n");
+		        "incoming_buffer_capacity_hwm incoming_buffer_grow_count incoming_buffer_shrink_count incoming_buffer_max_capacity "
+		        "addrev_compositions\n");
 		fflush(statsfile);
 	}
 }
@@ -782,11 +783,12 @@ WriteStats() {
 		}
 
 		if (statsfile != NULL) {
-			fprintf(statsfile, "%ld %f %d %ld %ld %ld %ld %ld %ld %d %ld %ld %d %d %ld %d %ld %ld %.6f %ld %.6f %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n",
+			fprintf(statsfile, "%ld %f %d %ld %ld %ld %ld %ld %ld %d %ld %ld %d %d %ld %d %ld %ld %.6f %ld %.6f %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n",
 			        (long)wall_epoch, now, rank, loops, processed_actions, edge_compositions, fires, one_optimizations, failed_compositions, graph_nodes, hot_nodes, cold_nodes, nhot, pending_actions,
 			        graph_edges, local_pending, incoming_pending, incoming_buffer_capacity, incoming_buffer_pct, pending_buffer_slots_hwm, incoming_buffer_hwm_pct,
 			        incoming_buffer_max_slots, pending_buffer_max_slots_hwm, outgoing_pending, global_physical_msgs, nTickSend, nFullSend,
-			        pending_buffer_capacity_hwm, incoming_buffer_grow_count, incoming_buffer_shrink_count, incoming_buffer_max_capacity);
+			        pending_buffer_capacity_hwm, incoming_buffer_grow_count, incoming_buffer_shrink_count, incoming_buffer_max_capacity,
+			        addrev_compositions);
 			fflush(statsfile);
 		}
 	}
@@ -923,6 +925,39 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
 		if (outp) {
 			WeightCheck(W_NLETTERS(&pos.h), "NodeCombustion");
 			WeightCheck(W_NLETTERS(&neg.h), "NodeCombustion");
+			{
+				/* EXPERIMENT: safeness tag.  pos holds letters of XJ, which meets every edge of the
+				   other side: not duplicated only if that side is complete with one edge.  neg holds
+				   letters of XI, which meets every edge of the side of XJ: not duplicated only if XJ
+				   closes its side and is its only edge. */
+				int nv = 0, ni = 0;
+				edge *E;
+				for (E = v.vector; E != NULL; E = E->vector)
+					if (E->sign != REVSIGN)
+						nv++;
+				for (E = vstar.vector; E != NULL; E = E->vector)
+					if (E->sign != REVSIGN)
+						ni++;
+				static int tagmode = -1, safe_product = -1;
+				if (tagmode < 0)
+					tagmode = getenv("PELCR_SAFE_TAG") ? atoi(getenv("PELCR_SAFE_TAG")) : 1;
+				if (safe_product < 0)
+					safe_product = getenv("PELCR_SAFE_PRODUCT") ? atoi(getenv("PELCR_SAFE_PRODUCT")) : 1;
+				if (!safe_product) {
+					/* the safe rules act only where ADDREV makes two weights meet (WeightConcat) */
+				} else if (tagmode == 2) {
+					/* Asperti: unsafe only when duplicated by a lambda or an application, i.e. by a
+					   counter-edge whose word starts with p or q; duplication by a fan keeps the tag */
+					int ki = (XI->weight.n1 > 0) ? LETTER_KIND(WLETTERS(&XI->weight)[0]) : 0;
+					int kj = (XJ->weight.n1 > 0) ? LETTER_KIND(WLETTERS(&XJ->weight)[0]) : 0;
+					int lami = (ki == L_P || ki == L_Q), lamj = (kj == L_P || kj == L_Q);
+					SafeTagCancel(&pos.h, lami && !(done && ni == 1));
+					SafeTagCancel(&neg.h, lamj && !(closing && nv == 1));
+				} else {
+					SafeTagCancel(&pos.h, !(done && ni == 1));
+					SafeTagCancel(&neg.h, !(closing && nv == 1));
+				}
+			}
 		}
 		//    DEBUG    printf("(%d) number of family reductions %ld (node families %d)\n", rank,
 		//    local_family_reductions,n->families);
@@ -1695,6 +1730,7 @@ PrintResult() {
 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);
 		printf("(%d) edge compositions   :  %ld\n", rank, edge_compositions);
+		printf("(%d) ADDREV compositions :  %ld\n", rank, addrev_compositions);
 		printf("(%d) fires               :  %ld\n", rank, fires);
 		printf("(%d) trivial             :  %ld optimized\n", rank, one_optimizations);
 		printf("(%d) family reductions   :  %ld\n", rank, family_reductions);
@@ -1756,6 +1792,7 @@ PrintResult() {
 			fprintf(logfile, "(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 			fprintf(logfile, "(%d) cold nodes          :  %ld\n", rank, cold_node_count);
 			fprintf(logfile, "(%d) edge compositions   :  %ld\n", rank, edge_compositions);
+			fprintf(logfile, "(%d) ADDREV compositions :  %ld\n", rank, addrev_compositions);
 			fprintf(logfile, "(%d) fires                :  %ld\n", rank, fires);
 			fprintf(logfile, "(%d) loops                :  %ld\n", rank, lastloop);
 			fprintf(logfile, "(%d) computing Loops      :  %ld\n", rank, computing_loops);

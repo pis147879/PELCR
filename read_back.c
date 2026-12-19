@@ -153,9 +153,11 @@ write_readback_dump(node *principal, const char *path) {
 	fprintf(f, "{\"format\": \"pelcr-dump-1\", \"rank\": %d, \"size\": %d, \"principal\": \"%s\",", rank, size, pid);
 	fprintf(f, " \"LEFT\": %d, \"RIGHT\": %d,", LEFT, RIGHT);
 	fprintf(f,
-	        "\n \"stats\": {\"edge_compositions\": %ld, \"fires\": %ld, \"one_optimizations\": %ld, "
+	        "\n \"stats\": {\"edge_compositions\": %ld, \"ordinary_compositions\": %ld, "
+	        "\"addrev_compositions\": %ld, \"fires\": %ld, \"one_optimizations\": %ld, "
 	        "\"graph_edges\": %ld, \"max_weight_length\": %ld},",
-	        edge_compositions, fires, one_optimizations, graph_edges, max_weight_length);
+	        edge_compositions, edge_compositions, addrev_compositions, fires, one_optimizations, graph_edges,
+	        max_weight_length);
 	/* free variables: the builder's var nodes, booked under creator = size */
 	fprintf(f, "\n \"free\": [");
 	first = 1;

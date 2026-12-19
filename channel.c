@@ -489,13 +489,16 @@ serve_counters(long *c) {
 	c[3] = family_reductions;
 	c[4] = hot_nodes;
 	c[5] = processed_actions;
+	c[6] = addrev_compositions;
+	c[7] = failed_compositions;
 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
+	addrev_compositions = failed_compositions = 0;
 	/* the keys of the graph builder are addresses of the frontend: the next term reuses them */
 	table_idestroy(BookTable[size]);
 	table_init(BookTable[size]);
 }
 
-#define SERVE_COUNTERS 6
+#define SERVE_COUNTERS 8
 
 static void
 serve_term_end(void) {
@@ -516,6 +519,8 @@ serve_term_end(void) {
 	printf("(%d) term over: %ld compositions, %ld family reductions, %ld hot nodes left (%ld messages of closed "
 	       "channels dropped)\n",
 	       rank, total[0], total[3], total[4], ch_dropped);
+	printf("(%d) term composition breakdown: ordinary %ld, ADDREV %ld, one-optimizations %ld, failed %ld\n", rank,
+	       total[0], total[6], total[2], total[7]);
 	fflush(stdout);
 }
 
@@ -747,10 +752,13 @@ frontend_term(void) {
 	printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 	printf("(%d) cold nodes          :  %ld\n", rank, cold_nodes);
 	printf("(%d) edge compositions   :  %ld (backend)\n", rank, backend_counters[0]);
+	printf("(%d) ADDREV compositions :  %ld (backend)\n", rank, backend_counters[6]);
 	printf("(%d) fires               :  %ld (backend)\n", rank, backend_counters[1]);
 	printf("(%d) trivial             :  %ld optimized (backend)\n", rank, backend_counters[2]);
 	printf("(%d) family reductions   :  %ld (backend)\n", rank, backend_counters[3]);
 	printf("(%d) hot nodes left      :  %ld (backend)\n", rank, backend_counters[4]);
+	printf("(%d) term composition breakdown: ordinary %ld, ADDREV %ld, one-optimizations %ld, failed %ld\n", rank,
+	       backend_counters[0], backend_counters[6], backend_counters[2], backend_counters[7]);
 	printf("(%d) channel             :  %ld records sent, %ld received in %ld blocks\n", rank, ch_records_out,
 	       ch_records_in, blocks);
 	printf("(%d) debts of EOT        :  %ld initial, %ld from created nodes, %ld moved here by one, %ld EOT "

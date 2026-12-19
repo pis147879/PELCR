@@ -72,11 +72,11 @@ summary() {
 	awk -F, 'NR > 1 && $7 == "ok" && $9 != "-" && ($1 == "B" || $1 == "C" || $2 == "stress") {
 		k = $1 "/" $2 "," $3 "," $4 "," $5; if (!(k in n)) o[++m] = k; n[k]++
 		c[k] += $9; if (!(k in lo) || $9 < lo[k]) lo[k] = $9; if ($9 > hi[k]) hi[k] = $9
-		if ($10 != "-") { nd[k] += $10; nn[k]++ }; e[k] += $13 }
-	END { printf "%-12s %-14s %4s %4s %4s %32s %12s %9s\n", "class", "file", "rev", "np", "runs", "compositions", "final nodes", "elapsed"
+		if ($10 != "-") { nd[k] += $10; nn[k]++ }; e[k] += $13; ar[k] += $14; op[k] += $15 }
+	END { printf "%-12s %-14s %4s %4s %4s %32s %12s %9s %12s %12s\n", "class", "file", "rev", "np", "runs", "compositions", "final nodes", "elapsed", "ADDREV", "one-opt"
 		for (i = 1; i <= m; i++) { k = o[i]; split(k, a, ",")
-			printf "%-12s %-14s %4s %4s %4d %12d [%d..%d] %12s %9.2f\n", a[1], a[2], a[3], a[4], n[k], c[k] / n[k], lo[k], hi[k],
-				nn[k] ? sprintf("%d", nd[k] / nn[k]) : "-", e[k] / n[k] } }' "$out/results.csv"
+			printf "%-12s %-14s %4s %4s %4d %12d [%d..%d] %12s %9.2f %12d %12d\n", a[1], a[2], a[3], a[4], n[k], c[k] / n[k], lo[k], hi[k],
+				nn[k] ? sprintf("%d", nd[k] / nn[k]) : "-", e[k] / n[k], ar[k] / n[k], op[k] / n[k] } }' "$out/results.csv"
 	} > "$out/summary.txt"
 	cat "$out/summary.txt"
 }
@@ -149,7 +149,7 @@ MF=()
 want() { case " $CLASSES " in *" $1 "*|*" ${1%%-*} "*) return 0;; esac; return 1; }
 mkdir -p "$OUT"
 CSV=$OUT/results.csv
-echo "class,test,file,rev,np,rep,status,families,compositions,final_nodes,hot_left,result,elapsed_s,log" > "$CSV"
+echo "class,test,file,rev,np,rep,status,families,compositions,final_nodes,hot_left,result,elapsed_s,addrev_compositions,one_optimizations,log" > "$CSV"
 
 dirty=$(git status --porcelain -- '*.c' 'h/*.h' parser.y les.fl 'Makefile*' 2>/dev/null | awk '{printf " %s", $2}')
 {
@@ -189,6 +189,8 @@ run_limited() {
 # stats LOG: families compositions final_nodes hot_left elapsed, from the output of make run
 stats() {
 	awk '
+	/ADDREV compositions +:/ { split($0, a, ":"); split(a[2], b, " "); ar += b[1] }
+	/trivial +:/ { split($0, a, ":"); split(a[2], b, " "); o += b[1] }
 	/^no final graph/ { stop = 1 }   # make run then repeats the tail of the log
 	stop { next }
 	/ ranks: final nodes/ { gsub(",", ""); for (i = 1; i <= NF; i++) { if ($i == "nodes") n += $(i + 1); if ($i == "compositions") c += $(i + 1); if ($i == "reductions") f += $(i + 1) }; seen = 1; next }
@@ -197,7 +199,7 @@ stats() {
 	/family reductions +:/ { split($0, a, ":"); split(a[2], b, " "); f += b[1]; seen = 1 }
 	/hot nodes left +:/ { split($0, a, ":"); split(a[2], b, " "); h += b[1]; hs = 1 }
 	/^elapsed time/ { e = $(NF - 1) }
-	END { if (!seen) print "- - - - " (e == "" ? "-" : e); else print f + 0, c + 0, n + 0, (hs ? h : "-"), (e == "" ? "-" : e) }' "$1"
+	END { if (!seen) print "- - - - " (e == "" ? "-" : e) " - -"; else print f + 0, c + 0, n + 0, (hs ? h : "-"), (e == "" ? "-" : e), ar + 0, o + 0 }' "$1"
 }
 
 record() { # class test file rev np rep status fam comp nodes hot result elapsed log
@@ -255,7 +257,7 @@ for np in $NPS; do
 				[ -f "$d/$n.json" ] || { [ "$st" = ok ] && st=nograph; }
 				set -- $(stats "$log")
 				edges=-; [ -f "$d/$n.gml" ] && edges=$(grep -a -c -E '^[[:space:]]*edge' "$d/$n.gml")
-				record B graph "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "$3" "$4" - "$5" "$log"
+				record B graph "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "$3" "$4" - "$5" "$6" "$7" "$log"
 				echo "   B $f r$rep: $st families $1 compositions $2 final nodes $3 edges $edges"
 				if [ "$KEEPGRAPHS" != 1 ] && ! { [ "$rep" = 1 ] && [ "$np" = "${NPS%% *}" ]; }; then rm -f "$d/$n.json" "$d/$n.gml"; fi
 				backend_alive "$rev" "$np" || break 2
@@ -273,7 +275,7 @@ for np in $NPS; do
 				# the statistics of the backend (hot nodes left)
 				if [ "$rc" = 124 ]; then st=timeout; elif [ "$4" != "-" ] && ! grep -a -q ERROR "$log"; then st=ok; else st=$(status_of 1 "$log"); fi
 				cold=$(grep -a -o -E 'cold graph out of memory: [0-9]+ edges' "$d/$n.log" 2>/dev/null | tail -1 | awk '{print $6}')
-				record C front-sink "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "${cold:--}" "$4" - "$5" "$log"
+				record C front-sink "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "${cold:--}" "$4" - "$5" "$6" "$7" "$log"
 				echo "   C front-sink $f r$rep: $st families $1 compositions $2 cold edges counted ${cold:--}"
 				backend_alive "$rev" "$np" || break 2
 			done
@@ -286,7 +288,7 @@ for np in $NPS; do
 		ok=$(grep -a -o "'ok': [0-9]*" "$d/test-nd.log" | tail -1 | awk '{print $2}')
 		tot=$(grep -a -o -E "^[0-9]+ terms in" "$d/test-nd.log" | tail -1 | awk '{print $1}')
 		[ "$st" = ok ] && [ "${ok:-0}" != "${tot:-x}" ] && st=wrong
-		record A test-nd "random$NDRANDOM" "$rev" "$np" 1 "$st" - - - - "ok=${ok:-0}/${tot:-?}" - "$d/test-nd.log"
+		record A test-nd "random$NDRANDOM" "$rev" "$np" 1 "$st" - - - - "ok=${ok:-0}/${tot:-?}" - - - "$d/test-nd.log"
 		echo "   A test-nd: $st ok=${ok:-0}/${tot:-?}"
 		for f in $A_FILES; do
 			n=$(basename "$f" .plcr); log=$d/$n.nf.log
@@ -295,13 +297,13 @@ for np in $NPS; do
 			nfh=$(grep -a 'normal form:' "$log" | sed 's/^ *normal form: *//' | cksum | awk '{print "nf" $1}')
 			grep -a -q 'normal form:' "$log" || { nfh=-; [ "$st" = ok ] && st=noreadback; }
 			set -- $(stats "$log")
-			record A nf "$f" "$rev" "$np" 1 "$st" "$1" "$2" "$3" "$4" "$nfh" "$5" "$log"
+			record A nf "$f" "$rev" "$np" 1 "$st" "$1" "$2" "$3" "$4" "$nfh" "$5" "$6" "$7" "$log"
 			[ "$KEEPGRAPHS" = 1 ] || rm -f "$d/$n.json" "$d/$n.gml"
 			backend_alive "$rev" "$np" || break
 		done
 		echo "   A nf: $(awk -F, -v r="$rev" -v p="$np" '$1 == "A" && $2 == "nf" && $4 == r && $5 == p {printf "%s:%s ", $3, $7}' "$CSV")"
 	fi
-	backend_alive "$rev" "$np" || { echo "   the backend died: $OUT/serve-rev$rev-np$np.log"; record A backend - "$rev" "$np" 1 crash - - - - - - "$OUT/serve-rev$rev-np$np.log"; }
+	backend_alive "$rev" "$np" || { echo "   the backend died: $OUT/serve-rev$rev-np$np.log"; record A backend - "$rev" "$np" 1 crash - - - - - - - - "$OUT/serve-rev$rev-np$np.log"; }
 	stop_backend
 done
 done
@@ -321,7 +323,7 @@ if want A-const; then
 			res=$(grep -a -h 'Result:' "$d/$n.log" 2>/dev/null | awk '{printf "%s%s", s, $2; s = "/"}')
 			[ "$test" = const-graph ] && res=
 			set -- $(stats "$log")
-			record A "$test" "$f" "$rev" "$np" 1 "$st" "$1" "$2" "$3" - "${res:--}" "$5" "$log"
+			record A "$test" "$f" "$rev" "$np" 1 "$st" "$1" "$2" "$3" - "${res:--}" "$5" "$6" "$7" "$log"
 			rm -f "$d/$n.json" "$d/$n.gml"
 		done
 		echo "-- A constants PELCR_REV=$rev NP=$np: $(awk -F, -v r="$rev" -v p="$np" '$2 ~ /^const/ && $4 == r && $5 == p {n++; if ($7 == "ok") k++; else b = b " " $3 ":" $7} END {print k + 0 "/" n " ok" b}' "$CSV")"
@@ -340,7 +342,7 @@ if want A-stress; then
 				res=$(grep -a -h 'Result:' "$d/$n.log" 2>/dev/null | awk '{printf "%s%s", s, $2; s = "/"}')
 				[ "$st" != ok ] && cp "$d/$n.log" "$d/r$rep.log" 2>/dev/null
 				set -- $(stats "$log")
-				record A stress "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "$3" - "${res:--}" "$5" "$log"
+				record A stress "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "$3" - "${res:--}" "$5" "$6" "$7" "$log"
 			done
 			echo "-- A stress $f PELCR_REV=$rev NP=$np: $(awk -F, -v r="$rev" -v p="$np" -v f="$f" '$2 == "stress" && $3 == f && $4 == r && $5 == p {n++; if ($7 == "ok") k++; else b = b " " $7} END {print k + 0 "/" n " ok" b}' "$CSV")"
 		done
@@ -358,7 +360,7 @@ if want C-local; then
 			# make bench records "np t0 t1 compositions nodes family status..." for each NP
 			awk -v rev="$rev" -v f="$f" -v lg="$d/bench/$n" '{
 				st = $7; for (i = 8; i <= NF; i++) st = st "_" $i; s = (st == "completed") ? "ok" : st
-				printf "C,local-sink,%s,%s,%s,1,%s,%s,%s,-,-,-,%.2f,%s-np%s.log\n", f, rev, $1, s, $6, $4, $3 - $2, lg, $1 }' \
+				printf "C,local-sink,%s,%s,%s,1,%s,%s,%s,-,-,-,%.2f,-,-,%s-np%s.log\n", f, rev, $1, s, $6, $4, $3 - $2, lg, $1 }' \
 				"$d/bench/$n.rec" >> "$CSV"
 			echo "-- C local-sink $f PELCR_REV=$rev: $(awk -F, -v r="$rev" -v f="$f" '$2 == "local-sink" && $3 == f && $4 == r {printf "np%s:%s(%s) ", $5, $7, $8}' "$CSV")"
 		done

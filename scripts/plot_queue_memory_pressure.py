@@ -67,6 +67,7 @@ STATS_COLUMNS = [
     "incoming_buffer_grow_count",
     "incoming_buffer_shrink_count",
     "incoming_buffer_max_capacity",
+    "addrev_compositions",
 ]
 
 LEGACY_EDGE_COUNTER_COLUMNS_WITH_EPOCH = ["wall_epoch"] + LEGACY_EDGE_COUNTER_COLUMNS
