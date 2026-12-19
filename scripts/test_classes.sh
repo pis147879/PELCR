@@ -9,7 +9,7 @@
 #      several ranks (the race fixed by addrev-order.patch: segfault in RevArrive).
 #   B  only the shared graph: make run FILE=... BACKEND=...: the frontend receives the whole final
 #      graph (JSON and GML); the families must be the same for every NP and PELCR_REV.  B and C-front run
-#      first on each backend, A-front after them (the garbage of its terms stays in the backend).
+#      use a fresh backend for each measured run.
 #   C  SINK, only counts.  C-front: the frontend counts the cold edges and drops them
 #      (PELCR_COLD_SINK=count in the frontend: the edges still travel to it).  C-local: a plain MPI
 #      job where every rank counts and drops its own cold edges (PELCR_COLD_SINK=count make bench).
@@ -36,8 +36,7 @@
 #   RUN_LIMIT (900 s for each frontend or plain run)  PORT (7170)  OUT (OUTPUT/test-classes/<host>-<date>)
 #   MPIRUNFLAGS, PELCR_REV_CAP, NDPELCR_PYTHON: passed on.  KEEPGRAPHS=1 keeps every JSON/GML of B.
 # Output: $OUT/results.csv (one line per run), $OUT/summary.txt, the logs under $OUT.
-# "hot nodes left" is a counter of the whole backend: the hot garbage of the earlier terms stays there (known
-# limit, agents/ROADMAP.md), so it is reported (column hot of the summary) and is not a failure.
+# Each measured frontend run starts a new backend; hot nodes left belong to that run.
 
 set -u
 cd "$(dirname "$0")/.." || exit 2
@@ -49,9 +48,8 @@ summary() {
 	sed -n '2,$p' "$out/info.txt" 2>/dev/null
 	echo
 	echo "Correctness: for every test, families and results must be the same for every NP and PELCR_REV."
-	echo "hot: the most hot nodes left in the backend after the term (garbage of the earlier terms included)."
-	echo "A/nf: only the normal form decides; its families are shown but can differ (the garbage of a term with"
-	echo "cancellation goes on in the backend after the end of the term and enters the counters of the next ones)."
+	echo "hot: the most hot nodes left after the term; each measured frontend run uses a fresh backend."
+	echo "A/test-nd runs its own sequence of terms on one backend and is a correctness test, not a timing benchmark."
 	awk -F, 'NR > 1 {
 		k = $1 "," $2 "," $3; if (!(k in n)) o[++m] = k; n[k]++
 		if ($7 != "ok") { bad[k]++; why[k] = why[k] " " $7 "(rev" $4 ",np" $5 ")" }
@@ -215,8 +213,13 @@ status_of() { # rc log
 }
 
 SERVE_PID=
+SERVE_LOG=
+SERVE_SERIAL=0
 start_backend() { # np rev port
-	local np=$1 rev=$2 port=$3 log=$OUT/serve-rev$2-np$1.log t=0
+	local np=$1 rev=$2 port=$3 log t=0
+	SERVE_SERIAL=$((SERVE_SERIAL + 1))
+	log=$OUT/serve-rev$rev-np$np-$SERVE_SERIAL.log
+	SERVE_LOG=$log
 	env PELCR_REV="$rev" make --no-print-directory serve NP="$np" PORT="$port" ${MF[@]+"${MF[@]}"} > "$log" 2>&1 &
 	SERVE_PID=$!
 	while ! grep -a -q 'waiting for frontends' "$log"; do
@@ -231,11 +234,15 @@ stop_backend() {
 }
 trap 'stop_backend; exit 130' INT TERM
 
-backend_alive() { [ -n "$SERVE_PID" ] && kill -0 "$SERVE_PID" 2>/dev/null && ! grep -a -q -E 'signal|Segmentation|aborted' "$OUT/serve-rev$1-np$2.log"; }
+backend_alive() { [ -n "$SERVE_PID" ] && kill -0 "$SERVE_PID" 2>/dev/null && ! grep -a -q -E 'signal|Segmentation|aborted' "$SERVE_LOG"; }
+fresh_backend() {
+	stop_backend
+	start_backend "$np" "$rev" "$port" || { echo "Cannot start clean backend; stopping battery." >&2; exit 1; }
+}
 
 port=$PORT
 
-# ---- A, B, C-front: one backend for every NP and PELCR_REV, its frontends one after the other
+# ---- A, B, C-front: isolate each measured frontend run from preceding garbage
 need_backend=
 want A-front && need_backend=1
 want B && [ -n "$B_FILES" ] && need_backend=1
@@ -244,7 +251,7 @@ if [ -n "$need_backend" ]; then
 for rev in $REVS; do
 for np in $NPS; do
 	port=$((port + 1))
-	start_backend "$np" "$rev" "$port" || { record A backend - "$rev" "$np" 1 nostart - - - - - - "$OUT/serve-rev$rev-np$np.log"; continue; }
+	start_backend "$np" "$rev" "$port" || { record A backend - "$rev" "$np" 1 nostart - - - - - - - - "$SERVE_LOG"; continue; }
 	be=localhost:$port
 	echo "-- backend NP=$np PELCR_REV=$rev on port $port"
 	if want B && backend_alive "$rev" "$np"; then
@@ -252,13 +259,14 @@ for np in $NPS; do
 			n=$(basename "$f" .plcr)
 			for rep in $(seq 1 "$REPS"); do
 				d=$OUT/B/$n/rev$rev-np$np-r$rep; mkdir -p "$d"; log=$d/$n.out
+				fresh_backend
 				run_limited "$RUN_LIMIT" "$log" make --no-print-directory run FILE="$f" BACKEND="$be" RUNDIR="$d"; rc=$?
 				st=$(status_of $rc "$log")
 				[ -f "$d/$n.json" ] || { [ "$st" = ok ] && st=nograph; }
 				set -- $(stats "$log")
 				edges=-; [ -f "$d/$n.gml" ] && edges=$(grep -a -c -E '^[[:space:]]*edge' "$d/$n.gml")
 				record B graph "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "$3" "$4" - "$5" "$6" "$7" "$log"
-				echo "   B $f r$rep: $st families $1 compositions $2 final nodes $3 edges $edges"
+				echo "   B $f r$rep: $st families $1 compositions $2 final nodes $3 edges $edges elapsed $5 s"
 				if [ "$KEEPGRAPHS" != 1 ] && ! { [ "$rep" = 1 ] && [ "$np" = "${NPS%% *}" ]; }; then rm -f "$d/$n.json" "$d/$n.gml"; fi
 				backend_alive "$rev" "$np" || break 2
 			done
@@ -269,6 +277,7 @@ for np in $NPS; do
 			n=$(basename "$f" .plcr)
 			for rep in $(seq 1 "$REPS"); do
 				d=$OUT/C/front-$n/rev$rev-np$np-r$rep; mkdir -p "$d"; log=$d/$n.out
+				fresh_backend
 				run_limited "$RUN_LIMIT" "$log" env PELCR_COLD_SINK=count make --no-print-directory run FILE="$f" BACKEND="$be" RUNDIR="$d"; rc=$?
 				set -- $(stats "$log")
 				# no final graph with the sink, so make run ends with 1: the term is over when the frontend prints
@@ -276,13 +285,14 @@ for np in $NPS; do
 				if [ "$rc" = 124 ]; then st=timeout; elif [ "$4" != "-" ] && ! grep -a -q ERROR "$log"; then st=ok; else st=$(status_of 1 "$log"); fi
 				cold=$(grep -a -o -E 'cold graph out of memory: [0-9]+ edges' "$d/$n.log" 2>/dev/null | tail -1 | awk '{print $6}')
 				record C front-sink "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "${cold:--}" "$4" - "$5" "$6" "$7" "$log"
-				echo "   C front-sink $f r$rep: $st families $1 compositions $2 cold edges counted ${cold:--}"
+				echo "   C front-sink $f r$rep: $st families $1 compositions $2 cold edges counted ${cold:--} elapsed $5 s"
 				backend_alive "$rev" "$np" || break 2
 			done
 		done
 	fi
 	if want A-front && backend_alive "$rev" "$np"; then
 		d=$OUT/A/rev$rev-np$np; mkdir -p "$d"
+		fresh_backend
 		run_limited "$RUN_LIMIT" "$d/test-nd.log" make --no-print-directory test-nd BACKEND="$be" NDRANDOM="$NDRANDOM"; rc=$?
 		st=$(status_of $rc "$d/test-nd.log")
 		ok=$(grep -a -o "'ok': [0-9]*" "$d/test-nd.log" | tail -1 | awk '{print $2}')
@@ -292,6 +302,7 @@ for np in $NPS; do
 		echo "   A test-nd: $st ok=${ok:-0}/${tot:-?}"
 		for f in $A_FILES; do
 			n=$(basename "$f" .plcr); log=$d/$n.nf.log
+			fresh_backend
 			run_limited "$RUN_LIMIT" "$log" make --no-print-directory nf FILE="$f" BACKEND="$be" RUNDIR="$d"; rc=$?
 			st=$(status_of $rc "$log")
 			nfh=$(grep -a 'normal form:' "$log" | sed 's/^ *normal form: *//' | cksum | awk '{print "nf" $1}')
@@ -303,7 +314,7 @@ for np in $NPS; do
 		done
 		echo "   A nf: $(awk -F, -v r="$rev" -v p="$np" '$1 == "A" && $2 == "nf" && $4 == r && $5 == p {printf "%s:%s ", $3, $7}' "$CSV")"
 	fi
-	backend_alive "$rev" "$np" || { echo "   the backend died: $OUT/serve-rev$rev-np$np.log"; record A backend - "$rev" "$np" 1 crash - - - - - - - - "$OUT/serve-rev$rev-np$np.log"; }
+	backend_alive "$rev" "$np" || { echo "   the backend died: $SERVE_LOG"; record A backend - "$rev" "$np" 1 crash - - - - - - - - "$SERVE_LOG"; }
 	stop_backend
 done
 done
