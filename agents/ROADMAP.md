@@ -1,8 +1,7 @@
 # Roadmap
 
-_Ultimo aggiornamento: 2026-12-19. Branch di lavoro: `addrev-frontend` (745badd: `addrev-order.patch`,
-`scripts/test_classes.sh`, `pelcrexamples/dd2succ.plcr`; origin era a 0882246, push con
-`git push -u origin addrev-frontend`).
+_Ultimo aggiornamento: 2026-12-19. Branch di lavoro: `addrev-frontend` (5a1a54f, uguale a origin:
+`addrev-order.patch`, `scripts/test_classes.sh`, `pelcrexamples/dd2succ.plcr`).
 I resoconti con tutti i numeri sono nei documenti del progetto claude.ai "PELCR" (`claude/PELCR-*.md`,
 elenco in `MEMORY.md`); qui stato e passi aperti._
 
@@ -17,7 +16,7 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
 - [x] Limite all'accumulo: `PELCR_REV_CAP` (REVLETTERS = 8), MAXLETTERS = 64
 - [x] dd4 da 3,86 M a 0,93 M composizioni; dd5 completo sul Mac (211 s, 252,7 M composizioni, 16,9 GB)
 - [x] dd6 completo su iulia (2026-12-07, vedi sotto)
-- [x] Più rank: crash in `RevArrive` corretto da `addrev-order.patch` (745badd, 2026-12-19).
+- [x] Più rank: crash in `RevArrive` corretto da `addrev-order.patch` (5a1a54f, 2026-12-19).
       Campo `revkeep` in `struct edge`: l'arco che aspetta un ADDREV non viene spostato dall'ottimizzazione
       dell'uno. Stress dd2succ a 4 e 8 rank con PELCR_REV=1: 0882246 9 crash su 60 run, la patch 0
       (`OUTPUT/addrev-order-2026-12-19/risultati.txt`). Va spuntata anche la voce in Safe-PELCR (Marco)
@@ -54,7 +53,7 @@ famiglie per quelli con risultato strutturato), B solo il grafo condiviso (JSON 
 conta (frontend con `PELCR_COLD_SINK=count`; job MPI con scarto locale, `make bench`). Dettagli in
 `claude/PELCR-frontend-backend.md`, risultati in `OUTPUT/addrev-order-2026-12-19/`.
 
-- [x] Commit di patch, driver ed esempio: 745badd (Marco, 2026-12-19). Restano fuori i CSV cancellati di `LOGS/`
+- [x] Commit di patch, driver ed esempio: 5a1a54f (Marco, 2026-12-19). Restano fuori i CSV cancellati di `LOGS/`
       e `parser.output`
 - [ ] Tutti i test su iulia (Marco; dalle sessioni di Claude iulia non si raggiunge). Dopo `git pull`:
       `make gcombustion shared crypto`; `MPIRUNFLAGS` come in MEMORY ("Macchine"); il decoder del read-back:
@@ -244,7 +243,7 @@ Stato: avviato il 2026-10-29; immagini pronte, manca la scelta.
 
 ## Completato
 
-- 2026-12-19: 745badd, `addrev-order.patch` (5 file) verificata nel cloud;
+- 2026-12-19: 5a1a54f, `addrev-order.patch` (5 file) verificata nel cloud;
   driver dei test in tre classi `scripts/test_classes.sh`; esempio `pelcrexamples/dd2succ.plcr`.
 - 2026-12-12: confronti con HVM4, HVM2/Bend e BOHM 1.1 (`agents/hvm/`); disegno dei dati distribuiti.
 - 2026-12-09/10: verifica di backend + frontend con read-back; tempi contro 8dec19d; speedup nel cloud.

@@ -12,8 +12,8 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
 
 ### Branch (locale = origin, salvo dove detto)
 
-- `addrev-frontend` 745badd: branch di lavoro (frontend/backend, ADDREV, 1e7b1ef, sink del grafo freddo,
-  addrev-order). Il branch locale non aveva l'upstream: `git push -u origin addrev-frontend` (2026-12-19).
+- `addrev-frontend` 5a1a54f: branch di lavoro (frontend/backend, ADDREV, 1e7b1ef, sink del grafo freddo,
+  addrev-order). Il branch locale non aveva l'upstream: impostato con `git push -u origin addrev-frontend` (2026-12-19).
 - `frontend-backend` 8ed1dbb (senza ADDREV); `non-deterministico` 1812961 (-O2, funzioni predefinite, hash della
   `BookTable`); `addrev` 083b586 (il merge 94737ed con `non-deterministico` c'è solo come `claude/addrev`);
   `booktable-hash` fc6dcbf; `pesi-aritmetici` 37ce0a8; `msgvar` 9bfd08a solo locale.
@@ -61,7 +61,7 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
 
 ### 2026-12-19: addrev-order.patch e test in tre classi
 
-- La patch viene da Safe-PELCR (`code/speculative/addrev-order.patch`); committata in 745badd,
+- La patch viene da Safe-PELCR (`code/speculative/addrev-order.patch`); committata in 5a1a54f,
   con in più lo stesso intervento in `ThreadInteraction` (`distribution.c`, variante WITHTHREAD, che compila con e
   senza). Causa: con B a peso 1 l'ottimizzazione dell'uno poteva spostare B su un altro rank, e i residui e l'EOT
   di B sorpassavano il messaggio ADDREV (segfault in `RevArrive`, o dd4 con 74 famiglie). Rimedio: campo
