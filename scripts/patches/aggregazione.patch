@@ -1,16 +1,67 @@
 diff --git a/combustion.c b/combustion.c
-index 6cf4c9e..eb94202 100644
+index 6cf4c9e..612d7b5 100644
 --- a/combustion.c
 +++ b/combustion.c
-@@ -36,6 +36,7 @@
+@@ -36,6 +36,49 @@
  #include <stdlib.h>
  #include <string.h>
  #include <time.h>
 +static int agg_scan = 1, agg_flush = 1, agg_count = 0; /* aggregation experiment, see AggregationSetup */
++static int place_policy = 0, place_ratio = 50; /* placement experiment, see PlaceNewNode */
++/* The rank of the node created by a combustion of XI and XJ (both hot). Its two edges go anyway to the
++   ranks of the sources of XI and XJ; the node's rank decides where the residuals that point to it will
++   travel later. PELCR_PLACE=0 (default): LightProcess7, a round-robin rank when it looks less loaded.
++   1: locality, here if a source is here, otherwise the rank of one of the two sources. 2: as 1, unless
++   that rank is known to have more than twice the local load (then LightProcess7). 3: always here.
++   4: here, unless the round-robin candidate of LightProcess7 is known to have less than
++   PELCR_PLACE_RATIO percent of the local load (default 50): the work moves only toward ranks that are
++   clearly less loaded. */
++static int
++PlaceNewNode(edge *XI, edge *XJ) {
++	int c;
++	if (place_policy == 0)
++		return LightProcess7(rank);
++	if (place_policy == 5) { /* the rank of a source, unless a round-robin rank is clearly less loaded */
++		static int rr5 = 1;
++		int load = incoming_actions_snapshot;
++		rr5++;
++		c = rr5 % size;
++		if (c != rank && load > DRAIN_LOAD_MARGIN && (long)TempProcess[c] * 100 < (long)load * place_ratio)
++			return c;
++		c = (XI->rankpuit == rank || XJ->rankpuit == rank) ? rank : ((edge_compositions & 1) ? XI->rankpuit : XJ->rankpuit);
++		return (c >= 0 && c < size) ? c : rank;
++	}
++	if (place_policy == 4) {
++		static int rr = 1;
++		int load = incoming_actions_snapshot;
++		rr++;
++		c = rr % size;
++		if (c != rank && load > DRAIN_LOAD_MARGIN && (long)TempProcess[c] * 100 < (long)load * place_ratio)
++			return c;
++		return rank;
++	}
++	if (place_policy == 3 || XI->rankpuit == rank || XJ->rankpuit == rank)
++		return rank;
++	c = (edge_compositions & 1) ? XI->rankpuit : XJ->rankpuit;
++	if (c < 0 || c >= size)
++		return LightProcess7(rank);
++	if (place_policy == 2 && TempProcess[c] > 2 * incoming_actions_snapshot + DRAIN_LOAD_MARGIN)
++		return LightProcess7(rank);
++	return c;
++}
  
  #define DIE_NOTICE_ACTIVE 0
  #define DIE_NOTICE_IDLE 1
-@@ -1465,11 +1466,14 @@ FunInteraction() {
+@@ -989,7 +1032,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+ 				}
+ 			} else {
+ 				//	        proc= LightProcess3(rank);
+-				proc = LightProcess7(rank);
++				proc = PlaceNewNode(XI, XJ);
+ 				sto = IN;
+ 				TRACING {
+ 					fprintf(logfile, "%d%d%d+%s, %d%d%d-%s\n", sto, RIGHT, XI->side,
+@@ -1465,11 +1508,14 @@ FunInteraction() {
  
  			time(&finaltime);
  
@@ -26,7 +77,7 @@ index 6cf4c9e..eb94202 100644
  
  				if ((outcontrol[h] > 0) && (tickcontrol[h] >= maxTick[h])) {
  					nc1 = sizeof(int) + outbytes[h];
-@@ -1556,7 +1560,7 @@ FunInteraction() {
+@@ -1556,7 +1602,7 @@ FunInteraction() {
  		/* tickcontrol[h]++;
  		 if((outcontrol[h]>0) && (tickcontrol[h]>=maxTick[h])) */
  
@@ -35,7 +86,7 @@ index 6cf4c9e..eb94202 100644
  			nc1 = sizeof(int) + outbytes[h];
  			packet_action_count = outcontrol[h];
  
-@@ -1584,9 +1588,31 @@ FunInteraction() {
+@@ -1584,9 +1630,33 @@ FunInteraction() {
  	loops++;
  }
  
@@ -54,10 +105,12 @@ index 6cf4c9e..eb94202 100644
 +	if ((v = getenv("PELCR_AGG_FLUSH"))) agg_flush = atoi(v);
 +	if ((v = getenv("PELCR_AGG_TICK")) && atoi(v) > 0) t = atoi(v);
 +	if ((v = getenv("PELCR_AGG_TICK_PER_RANK")) && atoi(v) && size > 1) t *= (size - 1);
++	if ((v = getenv("PELCR_PLACE"))) place_policy = atoi(v);
++	if ((v = getenv("PELCR_PLACE_RATIO")) && atoi(v) > 0) place_ratio = atoi(v);
 +	for (h = 0; h < size; h++) maxTick[h] = t;
-+	if (rank == 0 && (agg_scan != 1 || agg_flush != 1 || t != TICK))
-+		printf("(0) aggregation: scan every %d actions, initial timeout %d, flush at batch end %s\n",
-+		       agg_scan, t, agg_flush ? "always" : "only without local work");
++	if (rank == 0 && (agg_scan != 1 || agg_flush != 1 || t != TICK || place_policy))
++		printf("(0) aggregation: scan every %d actions, initial timeout %d, flush at batch end %s; placement %d\n",
++		       agg_scan, t, agg_flush ? "always" : "only without local work", place_policy);
 +}
 +
  void

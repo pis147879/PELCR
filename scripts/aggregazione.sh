@@ -1,7 +1,8 @@
 #!/bin/bash
-# Aggregation of the messages between ranks (experiment of 2026-12-19): the same term with the current
-# aggregation and with the PELCR_AGG_* variants of scripts/patches/aggregazione.patch. Every run goes
-# through make bench, with ADDREV and the cold sink as for dd6.
+# Aggregation of the messages between ranks and placement of the new nodes (experiment of 2026-12-19):
+# the same term with the current behaviour and with the PELCR_AGG_* and PELCR_PLACE variants of
+# scripts/patches/aggregazione.patch. Every run goes through make bench, with the cold sink as for dd6;
+# PELCR_REV=0 gives the same work at every NP, so the times compare the efficiency alone.
 #
 # From the root of PELCR, after git pull, on iulia:
 #     export MPIRUNFLAGS="--bind-to core --map-by core --mca btl_vader_eager_limit 65536 ..."
@@ -12,15 +13,19 @@
 #
 # Environment (all optional):
 #   TESTFILE  (dd5.plcr)   NPS ("64 128")   LIMIT (3600 s per run)   MAKEHEAD (Makefile.iulia)
-#   PELCR_REV (1)          VARIANTS ("default scan16 wait tickp"): the names below, in order
+#   PELCR_REV (1)          VARIANTS ("default scan16 tickp place placetickp"): the names below, in order
 #   KEEPWORK=1 keeps the temporary build
 # Variants (the patch reads PELCR_AGG_*; without them it behaves as HEAD):
 #   default  the aggregation of today: timeout 60 local actions per destination, checked at every action
 #            on all the destinations, every buffer sent at the end of each batch of 1000 actions
-#   scan16   the timeouts checked every 16 actions instead of at every action
+#   scan16   the timeouts checked every 16 actions instead of at every action (scan<k>: every k actions)
 #   wait     scan16, and at the end of a batch a buffer is sent only if no local work is left
 #   tickp    wait, and the initial timeout multiplied by the number of other ranks (each destination
 #            receives about one action every size-1)
+#   place    scan16, and the node created by a combustion goes to the rank of one of its two sources
+#            (here if one is here), unless the round-robin rank of LightProcess7 is known to have less
+#            than half of the local load (PELCR_PLACE=5, PELCR_PLACE_RATIO=50): fewer edges between ranks
+#   placetickp  place and tickp together
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 patch=$root/scripts/patches/aggregazione.patch
@@ -29,13 +34,15 @@ nps=${NPS:-64 128}
 limit=${LIMIT:-3600}
 makehead=${MAKEHEAD:-Makefile.iulia}
 export PELCR_REV=${PELCR_REV:-1} PELCR_COLD_SINK=count
-variants=${VARIANTS:-default scan16 wait tickp}
+variants=${VARIANTS:-default scan16 tickp place placetickp}
 envof() {
 	case $1 in
 	default) echo "PELCR_AGG_SCAN=1" ;;
-	scan16) echo "PELCR_AGG_SCAN=16" ;;
+	scan[0-9]*) echo "PELCR_AGG_SCAN=${1#scan}" ;;
 	wait) echo "PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0" ;;
 	tickp) echo "PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0 PELCR_AGG_TICK_PER_RANK=1" ;;
+	place) echo "PELCR_AGG_SCAN=16 PELCR_PLACE=5 PELCR_PLACE_RATIO=50" ;;
+	placetickp) echo "PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0 PELCR_AGG_TICK_PER_RANK=1 PELCR_PLACE=5 PELCR_PLACE_RATIO=50" ;;
 	*) echo "unknown variant $1" >&2; exit 2 ;;
 	esac
 }
@@ -63,7 +70,7 @@ done
 name=$(basename "$testfile" .plcr)
 {
 	cat "$out/info.txt"
-	printf '\n%-8s %5s %-12s %9s %15s %7s %10s %10s\n' variant NP status elapsed_s compositions family msg/comp act/msg
+	printf '\n%-10s %5s %-12s %9s %15s %7s %10s %10s %10s %9s\n' variant NP status elapsed_s compositions family remote/comp msg/comp act/msg max/mean
 	for v in $variants; do
 		rec=$out/$v/bench/$name.rec
 		[ -f "$rec" ] || continue
@@ -71,10 +78,11 @@ name=$(basename "$testfile" .plcr)
 			log=$out/$v/bench/$name-np$np.log
 			m=$(awk '/SEND TO/ { for (i = 1; i <= NF; i++) { if ($i == "physical") { x = $(i + 3); gsub(",", "", x); ph += x }
 				if ($i == "applicative") { x = $(i + 3); gsub(",", "", x); ap += x } } }
-				END { printf "%s %s", ph + 0, ap + 0 }' "$log" 2>/dev/null)
+				/edge compositions/ { n++; s += $NF; if ($NF > mx) mx = $NF }
+				END { printf "%s %s %s", ph + 0, ap + 0, (n && s ? mx / (s / n) : 0) }' "$log" 2>/dev/null)
 			set -- $m
-			awk -v v="$v" -v np="$np" -v st="$st" -v e="$(echo "$t1 - $t0" | bc)" -v c="$c" -v f="$f" -v ph="$1" -v ap="$2" \
-				'BEGIN { printf "%-8s %5d %-12s %9.1f %15d %7s %10.3f %10.1f\n", v, np, st, e, c, f, (c > 0 ? ph / c : 0), (ph > 0 ? ap / ph : 0) }'
+			awk -v v="$v" -v np="$np" -v st="$st" -v e="$(echo "$t1 - $t0" | bc)" -v c="$c" -v f="$f" -v ph="$1" -v ap="$2" -v b="$3" \
+				'BEGIN { printf "%-10s %5d %-12s %9.1f %15d %7s %10.2f %10.3f %10.1f %9.2f\n", v, np, st, e, c, f, (c > 0 ? ap / c : 0), (c > 0 ? ph / c : 0), (ph > 0 ? ap / ph : 0), b }'
 		done < "$rec"
 	done
 } > "$out/summary.txt"
