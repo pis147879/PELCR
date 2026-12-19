@@ -24,6 +24,10 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       composizioni): uno speedup va riportato con le composizioni
 - [ ] A un rank PELCR_REV=1 fa circa tre volte le composizioni di 2–8 rank (dd4: 934.344 contro 300.000–370.000,
       anche in 0882246): capire da dove viene la differenza
+- [ ] Separare i contatori del lavoro: composizioni ordinarie, composizioni/concatenazioni ADDREV e
+      one-optimization (conservando `edge_compositions` per compatibilità). I contatori devono essere azzerati
+      per termine, riportati nei log/stats e aggregati anche dal backend persistente; servono per spiegare perché
+      un limite o un'aggregazione ADDREV più aggressiva cambia il numero totale di composizioni.
 - [ ] dd-n I I come banco di prova: BOHM lo riduce con poche interazioni, PELCR supera 5 GB già a dd3 I I
 - Riferimento, non da implementare per ora: bozza dei safe operators speculativi su DVR (`Ped000628.tex`,
   copia in `agents/paper/`; paper: vedi la sezione "Paper sui safe operators in DVR")
@@ -180,6 +184,9 @@ garbage con messaggi di decremento all'ospite; libreria delle funzioni linkata s
 
 ### Prestazioni e parallelismo
 
+- [ ] Dopo la separazione dei contatori, confrontare `PELCR_REV_CAP` e `NP` usando sia i tempi sia il lavoro per
+      categoria; il solo `edge_compositions` non distingue l'effetto dell'aggregazione da quello della schedulazione
+      distribuita.
 - [ ] Curva di speedup della versione attuale su godel:
       `PELCR_REV=1 PELCR_COLD_SINK=count make bench TESTFILE=dd5.plcr NPS="1 2 4 8 16 32 64" OUTDIR=OUTPUT/bench-rev1`
       e lo stesso con `PELCR_REV=0` e `OUTDIR=OUTPUT/bench-rev0`

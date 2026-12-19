@@ -59,6 +59,15 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
 - 0882246 `coldsink.c`: gli archi verso nodi freddi contati e scartati, o scritti in file per il read-back.
 - 20d88bc: corretto il difetto di `funNarg`/`funType` non inizializzati (funzioni predefinite).
 
+### Decisione: contatori separati delle composizioni (2026-12-19)
+
+Il contatore globale `edge_compositions` non basta per interpretare l'effetto di ADDREV: una catena più o meno
+aggregata può cambiare sia le concatenazioni dei pesi sia l'ordine della riduzione distribuita. Va introdotta una
+separazione tra composizioni ordinarie, concatenazioni/applicazioni ADDREV e `one_optimizations` (quest'ultimo è già
+presente), mantenendo `edge_compositions` come contatore storico compatibile. I contatori vanno azzerati per termine,
+scritti nei log/stats e restituiti dal backend persistente, così i confronti tra `PELCR_REV_CAP`, `NP` e run diverse
+possono distinguere lavoro di aggregazione, lavoro ordinario e schedulazione.
+
 ### 2026-12-19: addrev-order.patch e test in tre classi
 
 - La patch viene da Safe-PELCR (`code/speculative/addrev-order.patch`); committata in 5a1a54f,
