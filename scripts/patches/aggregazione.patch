@@ -1,0 +1,69 @@
+diff --git a/combustion.c b/combustion.c
+index 6cf4c9e..eb94202 100644
+--- a/combustion.c
++++ b/combustion.c
+@@ -36,6 +36,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++static int agg_scan = 1, agg_flush = 1, agg_count = 0; /* aggregation experiment, see AggregationSetup */
+ 
+ #define DIE_NOTICE_ACTIVE 0
+ #define DIE_NOTICE_IDLE 1
+@@ -1465,11 +1466,14 @@ FunInteraction() {
+ 
+ 			time(&finaltime);
+ 
++			if (++agg_count >= agg_scan)
+ 			for (h = 0; h < size; h++) {
+ 
+ 				/*	            if(outcontrol[h] > 0)  tickcontrol[h]++; */
+ 
+-				tickcontrol[h]++;
++				tickcontrol[h] += agg_count;
++				if (h == size - 1)
++					agg_count = 0;
+ 
+ 				if ((outcontrol[h] > 0) && (tickcontrol[h] >= maxTick[h])) {
+ 					nc1 = sizeof(int) + outbytes[h];
+@@ -1556,7 +1560,7 @@ FunInteraction() {
+ 		/* tickcontrol[h]++;
+ 		 if((outcontrol[h]>0) && (tickcontrol[h]>=maxTick[h])) */
+ 
+-		if (outcontrol[h] > 0) {
++		if (outcontrol[h] > 0 && (agg_flush || pending_actions == 0 || die_stop)) {
+ 			nc1 = sizeof(int) + outbytes[h];
+ 			packet_action_count = outcontrol[h];
+ 
+@@ -1584,9 +1588,31 @@ FunInteraction() {
+ 	loops++;
+ }
+ 
++/* Aggregation of the messages toward other ranks (experiment, PELCR_AGG_*; the defaults are the old
++   behaviour). PELCR_AGG_SCAN=k: the timeouts are advanced and checked every k actions instead of at every
++   action (the old loop costs O(ranks) per action). PELCR_AGG_TICK=t: initial timeout of every destination,
++   in local actions (default TICK); PELCR_AGG_TICK_PER_RANK=1 multiplies it by the number of other ranks,
++   since each destination receives about one action every size-1. PELCR_AGG_FLUSH=0: at the end of a batch
++   the buffers are sent only if no local work is left (otherwise they wait for their timeout or a full
++   window). */
++void
++AggregationSetup(void) {
++	const char *v;
++	int h, t = TICK;
++	if ((v = getenv("PELCR_AGG_SCAN")) && atoi(v) > 0) agg_scan = atoi(v);
++	if ((v = getenv("PELCR_AGG_FLUSH"))) agg_flush = atoi(v);
++	if ((v = getenv("PELCR_AGG_TICK")) && atoi(v) > 0) t = atoi(v);
++	if ((v = getenv("PELCR_AGG_TICK_PER_RANK")) && atoi(v) && size > 1) t *= (size - 1);
++	for (h = 0; h < size; h++) maxTick[h] = t;
++	if (rank == 0 && (agg_scan != 1 || agg_flush != 1 || t != TICK))
++		printf("(0) aggregation: scan every %d actions, initial timeout %d, flush at batch end %s\n",
++		       agg_scan, t, agg_flush ? "always" : "only without local work");
++}
++
+ void
+ ComputeResult() {
+ 	printf("(%d) running...\n", rank);
++	AggregationSetup();
+ 	ResetDieProtocol();
+ 	while (!end_computation) {
+ 		if ((maxfires != 0) && (edge_compositions >= maxfires)) {
