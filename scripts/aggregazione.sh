@@ -14,9 +14,11 @@
 # variant, the logs, and summary.txt (time, compositions, families, MPI messages per composition).
 #
 # Environment (all optional):
-#   TESTFILE  (dd5.plcr)   NPS ("64 128")   LIMIT (3600 s per run)   MAKEHEAD (Makefile.iulia)
+#   TESTFILE  (dd5.plcr)   NPS ("64 128")   LIMIT (3600 s per run)   MAKEHEAD (Makefile.mac on macOS, else Makefile.iulia)
 #   PELCR_REV (1)          VARIANTS ("old default tickp placetickp"): the names below, in order
 #   KEEPWORK=1 keeps the temporary build
+#   COLDFILES=1 writes the final graph of each variant in OUTPUT/.../<variant>/cold (PELCR_COLD_SINK=<dir>,
+#               one file per rank: about 1 GB per 20 M cold edges) instead of only counting it
 # Variants (environment variables PELCR_AGG_* and PELCR_PLACE*):
 #   old      the behaviour before 20 December: LightProcess7, timeouts of 60 local actions per destination
 #            checked at every action on all the destinations, every buffer sent at the end of a batch
@@ -31,13 +33,20 @@
 #            (here if one is here), unless the round-robin rank of LightProcess7 is known to have less
 #            than half of the local load (PELCR_PLACE=5, PELCR_PLACE_RATIO=50): fewer edges between ranks
 #   placetickp  place and tickp together
+#   mirror<k>   the defaults and PELCR_MIRROR=k, the orientation of the new nodes (2026-12-20,
+#               scripts/patches/orientamento.patch, applied when it is not in the sources): 1 every
+#               new node mirrored, 2 at random (PELCR_MIRROR_SEED), 3 by the sides of the node of the fire
+#   oldmirror<k> old and PELCR_MIRROR=k
+#   onepref<k>  the defaults and PELCR_ONEPREF=k (same patch): which edge the optimization of one removes
+#               when both residuals are one; 1 XJ, 2 the edge on the RIGHT of the node of the fire
+#   canon       the defaults, PELCR_MIRROR=3 and PELCR_ONEPREF=2: both choices independent of the order
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 patch=$root/scripts/patches/aggregazione.patch
 testfile=${TESTFILE:-dd5.plcr}
 nps=${NPS:-64 128}
 limit=${LIMIT:-3600}
-makehead=${MAKEHEAD:-Makefile.iulia}
+makehead=${MAKEHEAD:-$([ "$(uname)" = Darwin ] && echo Makefile.mac || echo Makefile.iulia)}
 export PELCR_REV=${PELCR_REV:-1} PELCR_COLD_SINK=count
 variants=${VARIANTS:-old default tickp placetickp}
 envof() {
@@ -49,6 +58,10 @@ envof() {
 	tickp) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0 PELCR_AGG_TICK_PER_RANK=1" ;;
 	place) echo "PELCR_AGG_SCAN=16 PELCR_PLACE=5 PELCR_PLACE_RATIO=50" ;;
 	placetickp) echo "PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0 PELCR_AGG_TICK_PER_RANK=1 PELCR_PLACE=5 PELCR_PLACE_RATIO=50" ;;
+	mirror[0-9]*) echo "PELCR_MIRROR=${1#mirror}" ;;
+	oldmirror[0-9]*) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=1 PELCR_MIRROR=${1#oldmirror}" ;;
+	onepref[0-9]*) echo "PELCR_ONEPREF=${1#onepref}" ;;
+	canon) echo "PELCR_MIRROR=3 PELCR_ONEPREF=2" ;;
 	*) echo "unknown variant $1" >&2; exit 2 ;;
 	esac
 }
@@ -65,6 +78,16 @@ elif (cd "$work" && git apply "$patch"); then
 else
 	echo "the patch does not apply to HEAD ($(git -C "$root" rev-parse --short HEAD))"; exit 1
 fi
+case " $variants " in
+*mirror*|*onepref*|*canon*)
+	if grep -q OneRemovesXJ "$work/combustion.c"; then
+		:
+	elif (cd "$work" && git apply "$root/scripts/patches/orientamento.patch"); then
+		applied="$applied + orientamento.patch"
+	else
+		echo "orientamento.patch does not apply to HEAD"; exit 1
+	fi ;;
+esac
 cp "$work/$makehead" "$work/Makefile.head"
 mkdir -p "$work/LOGS"
 (cd "$work" && make gcombustion > "$out/build.log" 2>&1) || { echo "build failed: $out/build.log"; exit 1; }
@@ -76,6 +99,10 @@ cat "$out/info.txt"
 for v in $variants; do
 	vars=$(envof "$v")
 	echo "== $v ($vars)"
+	if [ "${COLDFILES:-0}" = 1 ]; then
+		mkdir -p "$out/$v/cold"
+		vars="$vars PELCR_COLD_SINK=$out/$v/cold"
+	fi
 	(cd "$work" && env ${vars:+$vars} make --no-print-directory bench TESTFILE="$testfile" NPS="$nps" LIMIT="$limit" \
 		OUTDIR="$out/$v") < /dev/null | tee "$out/$v.out"
 done
