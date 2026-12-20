@@ -36,6 +36,13 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
+/* Aggregation of the messages toward the other ranks (2026-12-19). The timeouts of the buffers are
+   advanced and checked every agg_scan actions (PELCR_AGG_SCAN, default 16) instead of at every action:
+   the check walks all the destinations, so it cost O(ranks) per action; PELCR_AGG_SCAN=1 is the old
+   behaviour. Experimental, off by default: PELCR_AGG_FLUSH=0 sends a buffer at the end of a batch only
+   if no local work is left; PELCR_AGG_TICK sets the initial timeout (TICK), PELCR_AGG_TICK_PER_RANK=1
+   multiplies it by the number of the other ranks. */
+static int agg_scan = 16, agg_flush = 1, agg_count = 0;
 
 #define DIE_NOTICE_ACTIVE 0
 #define DIE_NOTICE_IDLE 1
@@ -989,7 +996,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
 				}
 			} else {
 				//	        proc= LightProcess3(rank);
-				proc = LightProcess7(rank);
+				proc = LightProcess9(rank, XI, XJ);
 				sto = IN;
 				TRACING {
 					fprintf(logfile, "%d%d%d+%s, %d%d%d-%s\n", sto, RIGHT, XI->side,
@@ -1465,11 +1472,14 @@ FunInteraction() {
 
 			time(&finaltime);
 
+			if (++agg_count >= agg_scan)
 			for (h = 0; h < size; h++) {
 
 				/*	            if(outcontrol[h] > 0)  tickcontrol[h]++; */
 
-				tickcontrol[h]++;
+				tickcontrol[h] += agg_count;
+				if (h == size - 1)
+					agg_count = 0;
 
 				if ((outcontrol[h] > 0) && (tickcontrol[h] >= maxTick[h])) {
 					nc1 = sizeof(int) + outbytes[h];
@@ -1556,7 +1566,7 @@ FunInteraction() {
 		/* tickcontrol[h]++;
 		 if((outcontrol[h]>0) && (tickcontrol[h]>=maxTick[h])) */
 
-		if (outcontrol[h] > 0) {
+		if (outcontrol[h] > 0 && (agg_flush || pending_actions == 0 || die_stop)) {
 			nc1 = sizeof(int) + outbytes[h];
 			packet_action_count = outcontrol[h];
 
@@ -1584,9 +1594,32 @@ FunInteraction() {
 	loops++;
 }
 
+static void
+AggregationSetup(void) {
+	const char *v;
+	int h, t = TICK;
+
+	if ((v = getenv("PELCR_AGG_SCAN")) != NULL && atoi(v) > 0)
+		agg_scan = atoi(v);
+	if ((v = getenv("PELCR_AGG_FLUSH")) != NULL)
+		agg_flush = atoi(v);
+	if ((v = getenv("PELCR_AGG_TICK")) != NULL && atoi(v) > 0)
+		t = atoi(v);
+	if ((v = getenv("PELCR_AGG_TICK_PER_RANK")) != NULL && atoi(v) && (size > 1))
+		t *= (size - 1);
+	for (h = 0; h < size; h++)
+		maxTick[h] = t;
+	agg_count = 0;
+	if (rank == 0 && (agg_scan != 16 || agg_flush != 1 || t != TICK))
+		printf("(0) aggregation: timeouts checked every %d actions, initial timeout %d, buffers sent at the end "
+		       "of a batch %s\n", agg_scan, t, agg_flush ? "always" : "only without local work");
+	PlacementSetup();
+}
+
 void
 ComputeResult() {
 	printf("(%d) running...\n", rank);
+	AggregationSetup();
 	ResetDieProtocol();
 	while (!end_computation) {
 		if ((maxfires != 0) && (edge_compositions >= maxfires)) {

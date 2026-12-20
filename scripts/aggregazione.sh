@@ -7,17 +7,22 @@
 # From the root of PELCR, after git pull, on iulia:
 #     export MPIRUNFLAGS="--bind-to core --map-by core --mca btl_vader_eager_limit 65536 ..."
 #     scripts/aggregazione.sh
-# HEAD is copied into a temporary directory (git archive), the patch is applied and built there: the
-# repository is not touched. Results in OUTPUT/aggregazione/<host>-<date>/: one make bench table per
+# HEAD is copied into a temporary directory (git archive) and built there: the repository is not
+# touched. On a HEAD before 20 December the patch is applied first; from 20 December LightProcess9 and the
+# scan of the timeouts are in the sources (default), and the patch no longer applies and is not needed.
+# Results in OUTPUT/aggregazione/<host>-<date>/: one make bench table per
 # variant, the logs, and summary.txt (time, compositions, families, MPI messages per composition).
 #
 # Environment (all optional):
 #   TESTFILE  (dd5.plcr)   NPS ("64 128")   LIMIT (3600 s per run)   MAKEHEAD (Makefile.iulia)
-#   PELCR_REV (1)          VARIANTS ("default scan16 tickp place placetickp"): the names below, in order
+#   PELCR_REV (1)          VARIANTS ("old default tickp placetickp"): the names below, in order
 #   KEEPWORK=1 keeps the temporary build
-# Variants (the patch reads PELCR_AGG_*; without them it behaves as HEAD):
-#   default  the aggregation of today: timeout 60 local actions per destination, checked at every action
-#            on all the destinations, every buffer sent at the end of each batch of 1000 actions
+# Variants (environment variables PELCR_AGG_* and PELCR_PLACE*):
+#   old      the behaviour before 20 December: LightProcess7, timeouts of 60 local actions per destination
+#            checked at every action on all the destinations, every buffer sent at the end of a batch
+#   default  no variable: the defaults of the build (from 20 December LightProcess9 and scan16; with the
+#            patch on an older HEAD, the old behaviour)
+#   scan16, wait and tickp keep the old placement (PELCR_PLACE=0), as measured on 19 December:
 #   scan16   the timeouts checked every 16 actions instead of at every action (scan<k>: every k actions)
 #   wait     scan16, and at the end of a batch a buffer is sent only if no local work is left
 #   tickp    wait, and the initial timeout multiplied by the number of other ranks (each destination
@@ -34,37 +39,44 @@ nps=${NPS:-64 128}
 limit=${LIMIT:-3600}
 makehead=${MAKEHEAD:-Makefile.iulia}
 export PELCR_REV=${PELCR_REV:-1} PELCR_COLD_SINK=count
-variants=${VARIANTS:-default scan16 tickp place placetickp}
+variants=${VARIANTS:-old default tickp placetickp}
 envof() {
 	case $1 in
-	default) echo "PELCR_AGG_SCAN=1" ;;
-	scan[0-9]*) echo "PELCR_AGG_SCAN=${1#scan}" ;;
-	wait) echo "PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0" ;;
-	tickp) echo "PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0 PELCR_AGG_TICK_PER_RANK=1" ;;
+	old) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=1" ;;
+	default) echo "" ;;
+	scan[0-9]*) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=${1#scan}" ;;
+	wait) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0" ;;
+	tickp) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0 PELCR_AGG_TICK_PER_RANK=1" ;;
 	place) echo "PELCR_AGG_SCAN=16 PELCR_PLACE=5 PELCR_PLACE_RATIO=50" ;;
 	placetickp) echo "PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0 PELCR_AGG_TICK_PER_RANK=1 PELCR_PLACE=5 PELCR_PLACE_RATIO=50" ;;
 	*) echo "unknown variant $1" >&2; exit 2 ;;
 	esac
 }
 host=$(hostname -s)
-out=$root/OUTPUT/aggregazione/$host-$(date +%Y%m%d-%H%M)
+out=$root/OUTPUT/aggregazione/$host-$(date +%Y%m%d-%H%M%S)
 mkdir -p "$out"
 work=$(mktemp -d "${TMPDIR:-/tmp}/pelcr-agg.XXXXXX")
 [ "${KEEPWORK:-0}" = 1 ] || trap 'rm -rf "$work"' EXIT
 git -C "$root" archive HEAD | tar -xf - -C "$work"
-(cd "$work" && git apply "$patch") || { echo "the patch does not apply to HEAD ($(git -C "$root" rev-parse --short HEAD))"; exit 1; }
+if grep -q LightProcess9 "$work/distribution.c"; then
+	applied="(LightProcess9 and the scan of the timeouts in the sources)"
+elif (cd "$work" && git apply "$patch"); then
+	applied="+ aggregazione.patch"
+else
+	echo "the patch does not apply to HEAD ($(git -C "$root" rev-parse --short HEAD))"; exit 1
+fi
 cp "$work/$makehead" "$work/Makefile.head"
 mkdir -p "$work/LOGS"
 (cd "$work" && make gcombustion > "$out/build.log" 2>&1) || { echo "build failed: $out/build.log"; exit 1; }
 {
-	echo "$host, $(date '+%Y-%m-%d %H:%M'), HEAD $(git -C "$root" rev-parse --short HEAD) + aggregazione.patch"
+	echo "$host, $(date '+%Y-%m-%d %H:%M'), HEAD $(git -C "$root" rev-parse --short HEAD) $applied"
 	echo "TESTFILE=$testfile NPS=$nps PELCR_REV=$PELCR_REV PELCR_COLD_SINK=count LIMIT=$limit MPIRUNFLAGS=${MPIRUNFLAGS:-}"
 } > "$out/info.txt"
 cat "$out/info.txt"
 for v in $variants; do
 	vars=$(envof "$v")
 	echo "== $v ($vars)"
-	(cd "$work" && env $vars make --no-print-directory bench TESTFILE="$testfile" NPS="$nps" LIMIT="$limit" \
+	(cd "$work" && env ${vars:+$vars} make --no-print-directory bench TESTFILE="$testfile" NPS="$nps" LIMIT="$limit" \
 		OUTDIR="$out/$v") < /dev/null | tee "$out/$v.out"
 done
 name=$(basename "$testfile" .plcr)

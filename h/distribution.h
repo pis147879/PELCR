@@ -26,6 +26,9 @@ void InitTable(); /**/
 void buf_flush(); /**/
 
 int LightProcess7(int dest);                           /**/
+struct edge;
+int LightProcess9(int dest, struct edge *XI, struct edge *XJ); /* node near a source (2026-12-19) */
+void PlacementSetup(void);                                       /* PELCR_PLACE, PELCR_PLACE_RATIO */
 void ResetLightProcessPolicy(void);                    /**/
 
 void SendCreateNewNode(int dest, int sto, edge *nS); /**/

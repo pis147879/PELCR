@@ -267,6 +267,55 @@ LightProcess7(int dest) {
 	};
 }
 
+/* Placement of the nodes created by a combustion (2026-12-19).
+   The two edges of the new node go anyway to the ranks of the sources of the two composed edges; the
+   rank of the node decides where the residuals that point to it will travel later. LightProcess7 takes
+   a round-robin rank whenever it looks less loaded, so almost every new edge crosses the ranks (about
+   1.8 remote actions per composition from 16 ranks up). LightProcess9 puts the node on the rank of one
+   of the two sources (here, if one of them is here), and on the round-robin rank only when that rank is
+   known to have less than place_ratio percent of the local load: the work moves only toward ranks that
+   are clearly less loaded. Keeping every node here would put all the work on one rank.
+   iulia: dd5 without ADDREV at 128 ranks 84.7 -> 37.8 s; dd6 with ADDREV at 128 ranks 5529 -> 3529 s,
+   at 256 hardware threads 2143 s.
+   PELCR_PLACE=0 gives back LightProcess7 (with its drain mode); PELCR_PLACE_RATIO sets place_ratio. */
+static int place_policy = 1, place_ratio = 50;
+
+void
+PlacementSetup(void) {
+	const char *v;
+
+	if ((v = getenv("PELCR_PLACE")) != NULL)
+		place_policy = atoi(v);
+	if ((v = getenv("PELCR_PLACE_RATIO")) != NULL && atoi(v) > 0)
+		place_ratio = atoi(v);
+	if (rank == 0 && (place_policy == 0 || place_ratio != 50))
+		printf("(0) placement of the new nodes: %s, ratio %d %%\n",
+		       place_policy ? "LightProcess9" : "LightProcess7", place_ratio);
+}
+
+int
+LightProcess9(int dest, edge *XI, edge *XJ) {
+	static int min = 1;
+	int candidate;
+	int local_load;
+	int c;
+
+	if (place_policy == 0)
+		return LightProcess7(dest);
+
+	min++;
+	candidate = min % size;
+	local_load = CurrentProcessLoad();
+	if ((candidate != rank) && (local_load > DRAIN_LOAD_MARGIN) &&
+	    ((long)TempProcess[candidate] * 100 < (long)local_load * place_ratio))
+		return candidate;
+
+	if ((XI->rankpuit == rank) || (XJ->rankpuit == rank))
+		return rank;
+	c = (edge_compositions & 1) ? XI->rankpuit : XJ->rankpuit;
+	return ((c >= 0) && (c < size)) ? c : rank;
+}
+
 /*
 int
 LightProcess8(int dest) {
