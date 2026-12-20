@@ -78,6 +78,33 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       con Marco se metterlo nei sorgenti e se riattivare l'inoltro con la stessa domanda alla sorgente.
       Resta da vedere la convenienza (idea di Marco): se un nodo ha due archi unari, quale lato contrarre
       (per esempio quello con più controarchi); oggi vince il primo che arriva, ma i rifiuti sono rari
+      Mac, 16 rank, 6 serie (2026-12-20 23:49–23:51, d698344): default (modo 3) 88,87 / 44,96 / 46,42 / 45,32 /
+      45,17 / 44,95 M, anyside 44,90 / 88,78 / 44,88 / 44,90 / 80,17 / 88,84 M. Il raddoppio resta anche con il
+      lato qualunque: non dipende dal lato degli ADDREV. Prossimo passo: grafi finali di una run a 45 M e di una
+      a 89 M (`COLDFILES=1`), statistiche con `OUTPUT/addrev-livelli/coldstat.c` (componenti dal nodo P, gradi,
+      lunghezze e pesi più frequenti).
+      Fatto (2026-12-20 23:54, d698344, default, 16 rank): 44.949.452 composizioni → 19.763.675 archi freddi,
+      88.886.244 → 39.277.822. Una sola componente in entrambi (dd5 non ha fan 0-ari). Nucleo identico (31.249 lati
+      con 5 archi, 7 con 2, stessi pesi più frequenti); raddoppiano i lati unari (19,6 M → 39,1 M). Lunghezze
+      (lettere p, q, w): nella run bassa 19,48 M archi da 25 lettere, nella alta 19,52 M da 9 e 19,48 M da 16:
+      ogni catena ha un anello in più non contratto, 9 + 16 = 25. "ADDREV not done (weight longer than 8
+      letters)" passa da 12,1 M a 24,2 M. Ipotesi: il limite PELCR_REV_CAP=8 su B; il pezzo da 9 lettere si
+      contrae solo se ADDREV arriva quando è ancora corto. Cloud, 1 rank: PELCR_REV_CAP=16 dd4 234.002 (8: 291.554;
+      20 e 24 circa uguali a 16; 32 si ferma con weight too long), dd5 45,19 M. Da provare sul Mac a 16 rank:
+      `VARIANTS="default cap16"`, più serie.
+      Mac, 4 serie (2026-12-21 00:00–00:02): default 47,45 / 48,57 / 44,96 / 45,04 M (nessun raddoppio questa
+      volta), cap16 44,89 / 44,99 / 44,93 M e una run fermata dopo 1,2 s con "weight too long in WeightConcat:
+      more than 64 letters" su 5 rank: con MAXLETTERS=64 il limite 16 non è sicuro (A non ha limite). Cloud con
+      `make MAXLETTERS=128`: dd4 a 1 rank cap 8/16/32/64 291.554 / 234.002 / 233.186 / 232.694, a 4 rank cap16
+      183.604 e cap32 fermato (oltre 128 lettere). Da provare: `MAXLETTERS=128 VARIANTS="default cap16"`
+      (lo script passa MAXLETTERS a make dall'ambiente), più serie, per vedere se il raddoppio sparisce.
+      Mac, MAXLETTERS=128, 16 rank, 3 serie (2026-12-21 00:06): default 44,96 / 44,95 / 46,61 M, cap16 36,23 (4,5 s)
+      / 44,89 / 46,68 M. Nessun raddoppio del default, ma un livello nuovo sotto il "pavimento": 36,2 M. Cloud,
+      1 rank, MAXLETTERS=128, PELCR_REV_CAP=32: dd5 36.208.752 composizioni (deterministico), 15,0 M archi freddi
+      (contro 19,76 M), peso più lungo 100 lettere, 58 s contro 75 s; cap 64 si ferma oltre 128 lettere. Il
+      pavimento di 44,9 M era quello del limite 8: i livelli li decide quali anelli unari si contraggono, e il
+      limite su B è una scelta che dipende dall'ordine. Il vero limite è la crescita dei pesi (accumulo degli
+      unari): con pesi corti il limite si potrebbe togliere
 - [x] Visore della riduzione passo passo (chat "visore-comparatore", 2026-12-20): due run di dd2 a 1 rank,
       normale e `PELCR_MIRROR=3` (553 e 490 composizioni, uguali fino al passo 50, prima differenza al 51),
       layout fisso per i nodi che non cambiano, nessuna sovrapposizione. `OUTPUT/addrev-livelli/visore/`:

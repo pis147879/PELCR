@@ -46,6 +46,8 @@
 #               not in the sources): a unary edge asks its ADDREV from either side of its source and waits
 #               for the answer; the source accepts if it holds no ADDREV on its other side
 #   oldanyside  old and PELCR_REV_ANYSIDE=1
+#   cap<k>      the defaults and PELCR_REV_CAP=k: ADDREV also for B up to k letters (default 8, at most
+#               MAXLETTERS/2; with 32 dd4 stops with "weight too long in WeightConcat")
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 patch=$root/scripts/patches/aggregazione.patch
@@ -70,6 +72,7 @@ envof() {
 	canon) echo "PELCR_MIRROR=3 PELCR_ONEPREF=2" ;;
 	anyside) echo "PELCR_REV_ANYSIDE=1" ;;
 	oldanyside) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=1 PELCR_MIRROR=0 PELCR_REV_ANYSIDE=1" ;;
+	cap[0-9]*) echo "PELCR_REV_CAP=${1#cap}" ;;
 	*) echo "unknown variant $1" >&2; exit 2 ;;
 	esac
 }
