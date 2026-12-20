@@ -1,0 +1,360 @@
+diff --git a/combustion.c b/combustion.c
+index a7d0e6d..9baacb2 100644
+--- a/combustion.c
++++ b/combustion.c
+@@ -36,6 +36,10 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <time.h>
++long LvId(int creator, void *source, int sto);
++void LvEvent(const char *fmt, ...);
++void LvDump(struct messaggio *msg);
++extern long rev_sent, rev_applied;
+ /* Aggregation of the messages toward the other ranks (2026-12-19). The timeouts of the buffers are
+    advanced and checked every agg_scan actions (PELCR_AGG_SCAN, default 16) instead of at every action:
+    the check walks all the destinations, so it cost O(ranks) per action; PELCR_AGG_SCAN=1 is the old
+@@ -872,6 +876,177 @@ DischargeSide(edge *P) {
+ 		}
+ }
+ 
++
++/* ---- visore (not for the sources): PELCR_STEPDUMP=<file>, one JSON line per processed message ---- */
++#include <stdarg.h>
++long lv_nodes = 0;
++static FILE *lv_f = NULL;
++static int lv_on = -1;
++static long lv_step = 0;
++static char lv_ev[1 << 16];
++static size_t lv_evn = 0;
++
++void
++LvEvent(const char *fmt, ...) {
++	va_list ap;
++	char b[1024];
++	size_t i;
++	if (lv_on == 0)
++		return;
++	va_start(ap, fmt);
++	vsnprintf(b, sizeof(b), fmt, ap);
++	va_end(ap);
++	if (lv_evn + 2 * strlen(b) + 8 >= sizeof(lv_ev))
++		return;
++	if (lv_evn > 0)
++		lv_ev[lv_evn++] = ',';
++	lv_ev[lv_evn++] = '"';
++	for (i = 0; b[i]; i++) {
++		if (b[i] == '"' || b[i] == '\\')
++			lv_ev[lv_evn++] = '\\';
++		lv_ev[lv_evn++] = b[i];
++	}
++	lv_ev[lv_evn++] = '"';
++	lv_ev[lv_evn] = 0;
++}
++
++/* the nodes of the graph builder are named by a key until they are created: the same number for both */
++static unsigned long lv_bk_key[100000];
++static long lv_bk_id[100000];
++static int lv_bk_n = 0;
++
++static long *
++lv_bk(unsigned long key) {
++	int i;
++	for (i = 0; i < lv_bk_n; i++)
++		if (lv_bk_key[i] == key)
++			return &lv_bk_id[i];
++	if (lv_bk_n == 100000)
++		return NULL;
++	lv_bk_key[lv_bk_n] = key;
++	lv_bk_id[lv_bk_n] = 0;
++	return &lv_bk_id[lv_bk_n++];
++}
++
++void
++LvBooked(int rk, long ord, node *n) {
++	long *id;
++	if (rk != size || (id = lv_bk((unsigned long)ord)) == NULL)
++		return;
++	if (*id == 0)
++		*id = n->lvid;
++	else
++		n->lvid = *id;
++}
++
++long
++LvId(int creator, void *source, int sto) {
++	node *a = NULL;
++	long *id;
++	(void)sto;
++	if (source == NULL)
++		return 0;
++	if (creator == rank)
++		return ((node *)source)->lvid;
++	if (creator == size && (id = lv_bk((unsigned long)source)) != NULL) {
++		if (*id == 0) {
++			if (BookTable[size] != NULL && table_iget(BookTable[size], (unsigned long)source, &a) && a != NULL)
++				*id = a->lvid;
++			else
++				*id = ++lv_nodes;
++		}
++		return *id;
++	}
++	return -1;
++}
++
++static void
++lv_w(FILE *f, const weight *w) {
++	char ws[MAXLENWEIGHT];
++	const char *p;
++	fputc('"', f);
++	for (p = WeightToString(w, ws, sizeof(ws)); *p; p++) {
++		if (*p == '"' || *p == '\\')
++			fputc('\\', f);
++		fputc(*p, f);
++	}
++	fputc('"', f);
++}
++
++static void
++lv_msg(FILE *f, struct messaggio *m, int pend) {
++	fprintf(f, "[%d,%ld,%d,%d,%ld,%d,%d,", m->tpy, LvId(m->vsource.creator, m->vsource.source, m->vsource.sto),
++	        m->vsource.side, m->vsource.sto, LvId(m->vtarget.creator, m->vtarget.source, m->vtarget.sto), m->side,
++	        m->vtarget.sto);
++	lv_w(f, MessageWeight(m));
++	fprintf(f, ",%d]", pend);
++}
++
++static void
++lv_edges(FILE *f, node *P, int *first) {
++	int side;
++	edge *e;
++	for (side = 0; side < 2; side++)
++		for (e = (side == 0) ? P->left.vector : P->right.vector; e != NULL; e = e->vector) {
++			fprintf(f, "%s[%ld,%d,%ld,%d,", *first ? "" : ",", P->lvid, side == 0 ? LEFT : RIGHT,
++			        LvId(e->creator, e->source, e->sto), e->side);
++			lv_w(f, &e->weight);
++			fprintf(f, ",%d,%d]", e->sign == REVSIGN ? 2 : (e->sign == PLUS ? 1 : 0), e->revkeep);
++			*first = 0;
++		}
++}
++
++void
++LvDump(struct messaggio *msg) {
++	node *P;
++	int first, i, k;
++	if (lv_on < 0) {
++		const char *e = getenv("PELCR_STEPDUMP");
++		lv_on = (e != NULL && size == 1);
++		if (lv_on) {
++			lv_f = fopen(e, "w");
++			if (lv_f == NULL)
++				lv_on = 0;
++		}
++	}
++	if (!lv_on)
++		return;
++	fprintf(lv_f, "{\"s\":%ld,\"c\":[%ld,%ld,%ld,%ld,%ld],\"m\":", lv_step++, edge_compositions, fires,
++	        one_optimizations, rev_sent, rev_applied);
++	if (msg)
++		lv_msg(lv_f, msg, 0);
++	else
++		fprintf(lv_f, "null");
++	fprintf(lv_f, ",\"n\":[");
++	first = 1;
++	for (k = 0; k < 2; k++)
++		for (P = (k == 0) ? G.hot : G.cold; P != NULL; P = P->nextpuit) {
++			fprintf(lv_f, "%s[%ld,%d,%d,%d]", first ? "" : ",", P->lvid, P->sto == OUT, P->left.eot, P->right.eot);
++			first = 0;
++		}
++	fprintf(lv_f, "],\"e\":[");
++	first = 1;
++	for (k = 0; k < 2; k++)
++		for (P = (k == 0) ? G.hot : G.cold; P != NULL; P = P->nextpuit)
++			lv_edges(lv_f, P, &first);
++	fprintf(lv_f, "],\"q\":[");
++	first = 1;
++	for (i = incoming[0].first; i != incoming[0].last; i = (i + 1) % incoming[0].capacity) {
++		fprintf(lv_f, "%s", first ? "" : ",");
++		lv_msg(lv_f, &incoming[0].stack[i], 0);
++		first = 0;
++	}
++	for (i = 0; i < local_pending; i++) {
++		fprintf(lv_f, "%s", first ? "" : ",");
++		lv_msg(lv_f, (struct messaggio *)(buf[rank] + (i * sizeof(struct messaggio))), 1);
++		first = 0;
++	}
++	fprintf(lv_f, "],\"ev\":[%s]}\n", lv_ev);
++	lv_evn = 0;
++	lv_ev[0] = 0;
++	fflush(lv_f);
++}
++
+ /* The orientation of the node created by a fire (PELCR_MIRROR).  The product is symmetric (b^* a is
+    the adjoint of a^* b): the two sides of the new node can be exchanged and the reduction is the same,
+    but ADDREV contracts only the unary edges that leave their node on the LEFT (rev.c), so the side on
+@@ -999,6 +1174,8 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+ 		if (local_family_reductions > n->families)
+ 			n->families = local_family_reductions;
+ 
++		if (!outp)
++			LvEvent("n%ld: XJ from n%ld and XI from n%ld: product 0", n->lvid, LvId(XJ->creator, XJ->source, XJ->sto), LvId(XI->creator, XI->source, XI->sto));
+ 		if (!outp) {
+ 			TRACING fprintf(logfile, "NULL(%d)\n", outp);
+ 			failed_compositions++;
+@@ -1020,6 +1197,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+ 			}
+ 
+ 			one_optimizations++;
++			{ char a[MAXLENWEIGHT]; LvEvent("n%ld: one, XI from n%ld removed: n%ld gets an edge from n%ld weight %s%s", n->lvid, LvId(XI->creator, XI->source, XI->sto), LvId(XJ->creator, XJ->source, XJ->sto), LvId(XI->creator, XI->source, XI->sto), WeightToString(&neg.h, a, sizeof(a)), isone(&neg.h) ? " (both one)" : ""); }
+ 			if ((outp == 40) || (outp == 42)) {
+ 				TRACING fprintf(logfile, "\n\t\t CAMBIO DI POLARITA' da %d ", XJ->side);
+ 				XJ->side = !XJ->side;
+@@ -1037,6 +1215,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+ 				fprintf(logfile, "(%d)+", rank);
+ 			}
+ 			one_optimizations++;
++			{ char a[MAXLENWEIGHT]; LvEvent("n%ld: one, XJ from n%ld removed: n%ld gets an edge from n%ld weight %s%s", n->lvid, LvId(XJ->creator, XJ->source, XJ->sto), LvId(XI->creator, XI->source, XI->sto), LvId(XJ->creator, XJ->source, XJ->sto), WeightToString(&pos.h, a, sizeof(a)), isone(&pos.h) ? " (both one)" : ""); }
+ 			if ((outp == 40) || (outp == 42)) {
+ 				TRACING fprintf(logfile, "\n\t\t CAMBIO DI POLARITA' da %d", XI->side);
+ 				XI->side = !XI->side;
+@@ -1075,6 +1254,10 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+ 			/*DEBUG Print(G,edge_compositions);*/
+ 			SendCreateNewNode(proc, sto, aux);
+ 			mirror = MirrorNewNode(sto, polarity);
++			{ char a[MAXLENWEIGHT], b[MAXLENWEIGHT]; long nid = (aux->creator == rank && aux->source) ? ((node *)aux->source)->lvid : 0;
++			  LvEvent("n%ld: fire, new %s node n%ld: %s edge to n%ld (source of XJ, weight %s), %s edge to n%ld (source of XI, weight %s)%s",
++			          n->lvid, sto == OUT ? "cold" : "hot", nid, mirror ? "RIGHT" : "LEFT", LvId(XJ->creator, XJ->source, XJ->sto), WeightToString(&neg.h, a, sizeof(a)),
++			          mirror ? "LEFT" : "RIGHT", LvId(XI->creator, XI->source, XI->sto), WeightToString(&pos.h, b, sizeof(b)), mirror ? " [mirrored]" : ""); }
+ 			TRACING fprintf(logfile, "(%d)- sto:%d pol:%d side:%d\n", rank, sto, mirror ? RIGHT : LEFT, XJ->side);
+ 			StoreMessage(&m, XJ, aux, &neg.h, sto, mirror ? RIGHT : LEFT);
+ 			ChannelMarkCreated(&m, XI); /* the other edge of the new node goes to the source of XI */
+@@ -1127,6 +1310,7 @@ EdgeArrival(node *n, struct messaggio *msg) {
+ /* an EOT_TAG on the side side of n */
+ void
+ EotArrival(node *n, int side) {
++	LvEvent("EOT closes the %s side of n%ld", side == LEFT ? "LEFT" : "RIGHT", n->lvid);
+ 	if (side == LEFT)
+ 		n->left.eot++;
+ 	else
+@@ -1401,6 +1585,7 @@ FunInteraction() {
+ 	if (die_stop) /* stopped by -fires: nothing is processed any more, the buffers are still sent below */
+ 		DropPendingMessages();
+ 
++	{ static int lv_first = 1; if (lv_first) { lv_first = 0; LvDump(NULL); } }
+ 	while ((pending_actions > 0) && (batch_processed_actions < CHECKTICKS)) {
+ 
+ 		lidle = idle;
+@@ -1524,6 +1709,7 @@ FunInteraction() {
+ 					/*  time(&finaltime); */
+ 				} break;
+ 			} /* END OF SWITCH */
++			LvDump(&msg);
+ 			MessageFreeWeight(&msg);
+ 
+ 			WriteStats();
+diff --git a/dvm.c b/dvm.c
+index a1bdd8f..e9fcb89 100644
+--- a/dvm.c
++++ b/dvm.c
+@@ -296,6 +296,7 @@ BookedAddress(int rk, long ord) {
+ 			hot_nodes++;
+ 			G.hot->sto = IN;
+ 			table_iput(p, ord, G.hot);
++			{ extern void LvBooked(int rk, long ord, node *n); LvBooked(rk, ord, G.hot); }
+ #if FREE_HOT_BOOKTABLE_ENTRIES
+ 			RememberBookedAddress(G.hot, rk, (unsigned long)ord);
+ #endif
+@@ -338,6 +339,7 @@ StoreBookedAddress(int rk, long ord, int sto) {
+ 				hot_nodes++;
+ 				G.hot->sto = IN;
+ 				table_iput(p, ord, G.hot);
++			{ extern void LvBooked(int rk, long ord, node *n); LvBooked(rk, ord, G.hot); }
+ #if FREE_HOT_BOOKTABLE_ENTRIES
+ 				RememberBookedAddress(G.hot, rk, (unsigned long)ord);
+ #endif
+@@ -348,6 +350,7 @@ StoreBookedAddress(int rk, long ord, int sto) {
+ 				cold_nodes++;
+ 				G.cold->sto = OUT;
+ 				table_iput(p, ord, G.cold);
++				{ extern void LvBooked(int rk, long ord, node *n); LvBooked(rk, ord, G.cold); }
+ #if FREE_HOT_BOOKTABLE_ENTRIES
+ 				RememberBookedAddress(G.cold, rk, (unsigned long)ord);
+ #endif
+diff --git a/graph.c b/graph.c
+index 5c2dfbe..422d77f 100644
+--- a/graph.c
++++ b/graph.c
+@@ -468,6 +468,7 @@ CreateNewNode(node *S) {
+ #endif
+ 
+ 	nS = NewNode();
++	{ extern long lv_nodes; nS->lvid = ++lv_nodes; }
+ 
+ #ifdef _DEBUG
+ 	DEBUG_MEM {
+@@ -562,7 +563,8 @@ SinkRemove(node *P) {
+ #if FREE_HOT_BOOKTABLE_ENTRIES
+ 	ReleaseBookedAddress(P);
+ #endif
+-	free(P);
++	{ extern void LvEvent(const char *fmt, ...); LvEvent("remove n%ld", P->lvid); }
++	/* visore: the node is not freed, its number stays valid */
+ 	graph_nodes--;
+ 	if (hot_nodes > 0)
+ 		hot_nodes--;
+diff --git a/h/graph.h b/h/graph.h
+index af7a05b..f1eb850 100644
+--- a/h/graph.h
++++ b/h/graph.h
+@@ -44,6 +44,7 @@ typedef struct node {
+ #endif
+ 	int printed;  /* used in Print function to avoid duplication of the node*/
+ 	int families; /* the maximal number of family reductions in compositions of edges onto the node*/
++	long lvid;    /* visore: serial number of the node */
+ } node;
+ 
+ typedef struct edge {
+diff --git a/rev.c b/rev.c
+index fa8b73b..417a2aa 100644
+--- a/rev.c
++++ b/rev.c
+@@ -44,6 +44,8 @@
+ #include <string.h>
+ 
+ #include "h/var.h"
++long LvId(int creator, void *source, int sto);
++void LvEvent(const char *fmt, ...);
+ 
+ long rev_sent = 0;       /* ADDREV sent */
+ long rev_applied = 0;    /* weights changed into BA */
+@@ -143,6 +145,7 @@ RevFilterAdd(struct messaggio *m, node *n) {
+ 			revs[nr++] = e;
+ 		}
+ 	for (k = nr - 1; k >= 0; k--) {
++		{ char a[MAXLENWEIGHT], b[MAXLENWEIGHT]; LvEvent("n%ld: the ADDREV %s held here changes the arriving edge from n%ld: %s", n->lvid, WeightToString(&revs[k]->weight, a, sizeof(a)), LvId(m->vsource.creator, m->vsource.source, m->vsource.sto), WeightToString(MessageWeight(m), b, sizeof(b))); }
+ 		WeightConcat(&revs[k]->weight, MessageWeight(m), &t.h);
+ 		MessageSetWeight(m, &t.h);
+ 		rev_applied++;
+@@ -156,6 +159,7 @@ RevFilterAdd(struct messaggio *m, node *n) {
+ 	                     : m->vsource.sto, /* a cold source stays cold (and may be a key, h/coldsink.h) */
+ 	                 n, MessageWeight(m),
+ 	                 (m->tpy == EOTADD_TAG) && (rev_edges((m->side == LEFT) ? n->left.vector : n->right.vector) == 0))) {
++		{ char a[MAXLENWEIGHT]; LvEvent("n%ld: unary edge from n%ld (%s side): stays with weight 1, (%s, ADDREV) sent to n%ld", n->lvid, LvId(m->vsource.creator, m->vsource.source, m->vsource.sto), m->side == LEFT ? "LEFT" : "RIGHT", WeightToString(MessageWeight(m), a, sizeof(a)), LvId(m->vsource.creator, m->vsource.source, m->vsource.sto)); }
+ 		rev_send(m->vsource.rankpuit, m->vsource.creator, m->vsource.source, m->vsource.sto, m->vsource.side, m, n,
+ 		         m->side, MessageWeight(m));
+ 		WeightSetOne(&t.h);
+@@ -200,6 +204,7 @@ RevArrive(struct messaggio *m) {
+ 
+ 	if (v->sto == OUT)
+ 		rev_cold++;
++	{ char a[MAXLENWEIGHT]; LvEvent("n%ld: (%s, ADDREV) from n%ld arrives on the %s side", v->lvid, WeightToString(MessageWeight(m), a, sizeof(a)), LvId(m->vsource.creator, m->vsource.source, m->vsource.sto), m->side == LEFT ? "LEFT" : "RIGHT"); }
+ 	r = NewReferenceLetters(W_NLETTERS(MessageWeight(m)));
+ 	WeightCopy(&r->weight, MessageWeight(m));
+ 	r->source = m->vsource.source;
+@@ -234,6 +239,7 @@ RevArrive(struct messaggio *m) {
+ 			memset(&a, 0, sizeof(a));
+ 			a.vtarget.creator = rank;
+ 			a.vtarget.source = v;
++			{ char w1[MAXLENWEIGHT]; LvEvent("n%ld: the edge from n%ld is unary: weight 1, (%s, ADDREV) forwarded to n%ld", v->lvid, LvId(p->creator, p->source, p->sto), WeightToString(&t.h, w1, sizeof(w1)), LvId(p->creator, p->source, p->sto)); }
+ 			rev_send(p->rankpuit, p->creator, p->source, p->sto, p->side, &a, v, (m->side == LEFT) ? RIGHT : LEFT, &t.h);
+ 			rev_forwarded++;
+ 			WeightSetOne(&t.h);

@@ -1,7 +1,7 @@
 # Roadmap
 
-_Ultimo aggiornamento: 2026-12-19. Branch di lavoro: `addrev-frontend` (5a1a54f, uguale a origin:
-`addrev-order.patch`, `scripts/test_classes.sh`, `pelcrexamples/dd2succ.plcr`).
+_Ultimo aggiornamento: 2026-12-20. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
+visore in `agents/visore/`; uguale a origin).
 I resoconti con tutti i numeri sono nei documenti del progetto claude.ai "PELCR" (`claude/PELCR-*.md`,
 elenco in `MEMORY.md`); qui stato e passi aperti._
 
@@ -24,10 +24,63 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       composizioni): uno speedup va riportato con le composizioni
 - [ ] A un rank PELCR_REV=1 fa circa tre volte le composizioni di 2–8 rank (dd4: 934.344 contro 300.000–370.000,
       anche in 0882246): capire da dove viene la differenza
-- [ ] Separare i contatori del lavoro: composizioni ordinarie, composizioni/concatenazioni ADDREV e
-      one-optimization (conservando `edge_compositions` per compatibilità). I contatori devono essere azzerati
-      per termine, riportati nei log/stats e aggregati anche dal backend persistente; servono per spiegare perché
-      un limite o un'aggregazione ADDREV più aggressiva cambia il numero totale di composizioni.
+- [ ] Con ADDREV il lavoro di dd5 e dd6 su più rank cambia fino a un fattore 2: dd5 ha un pavimento netto a
+      44,9 M composizioni (raggiunto spesso, mai superato in basso) e arriva a circa 90 M (spesso 88,8–90,9),
+      con valori intermedi; dd6 12,0·10⁹ (755,3 s a 256 thread, 2026-12-20 05:28) o 24–25,5·10⁹, stesse
+      famiglie; su dd3 e dd4 la variazione è continua. Indizio (cloud, contatori dell'altro agente): dd4 a 1 rank
+      61.821 composizioni ADDREV e 934.344 in tutto, a 2 rank 5.724 e circa 300.000: conta quali contrazioni
+      avvengono, non quante. Il pavimento di dd5 è molto preciso: 44,88–44,99 M su iulia e sul Mac, con entrambe
+      le posizioni dei nodi, a 8, 16, 64 e 128 rank; sul Mac a 8 rank 15,6–19,0 s contro 31–39 s sul livello alto
+      (`OUTPUT/aggregazione-2026-12-19/iulia-20261220-0528-dd6-256-meta-lavoro.txt`). Trovato (2026-12-20, cloud,
+      `OUTPUT/addrev-livelli/risultati.txt`): decide l'orientamento dei nodi nuovi. L'arco verso la sorgente
+      dell'ultimo arrivato (XJ) esce a sinistra, e ADDREV contrae solo gli archi unari che escono a sinistra;
+      il prodotto è simmetrico, quindi i lati si possono scambiare senza cambiare la riduzione. A 1 rank l'ordine
+      FIFO orienta sempre male: con ogni nodo rovesciato (`PELCR_MIRROR=1`, `scripts/patches/orientamento.patch`)
+      dd5 a 1 rank passa da 252,7 M a 45,06 M composizioni, dd4 da 934.344 a 284.056. Read-back verificato
+      (forme normali uguali a REV=0, test-nd 68/68). Sul Mac il pavimento è uscito anche a 16 e 32 rank
+      (place 16: 44,88 M in 5,7 s; old 32: 44,90 M in 9,5 s)
+- [ ] Orientamento dei nodi nuovi su più rank: provare sul Mac e su iulia `VARIANTS="place mirror3"`
+      (`scripts/aggregazione.sh`, dd5, REV=1; e `NPS=1` con `mirror1`). Il modo 3 non dipende dall'ordine di
+      arrivo; nel cloud tiene il pavimento a 1 e 2 rank su dd5, ma su dd3 e dd4 il lavoro varia ancora (altre
+      dipendenze dall'ordine: l'EOT che viaggia con l'arco unario, l'inoltro di ADDREV a lato chiuso). Se regge,
+      decidere con Marco se metterlo nei sorgenti (default); a 1 rank già ora `MIRROR=1` o `3` vale 5,6 volte.
+      **Nei sorgenti come default dal 2026-12-20** (9141443, richiesta di Marco): `PELCR_MIRROR=3` senza
+      variabili, `PELCR_MIRROR=0` per l'orientamento di prima; test-nd 98/98 a 1 rank (REV 1 e 0) e con un
+      backend di 4 rank. Le misure su più rank restano da fare con il nuovo default
+      Mac, 3 serie (2026-12-20 07:15–07:28), dd5 REV=1: a 1 rank `mirror1` 24,3–26,7 s, 45,06 M, picco 3,6 GB
+      (place 144,7–160,7 s, 252,7 M, 10,7 GB). A 8 rank `mirror3` sempre sul pavimento (45,29 / 45,14 / 44,95 M),
+      place 44,89 / 67,6 / 56,35 M: i livelli intermedi spariscono. A 16 rank resta il raddoppio, `mirror3`
+      89,30 / 44,93 / 89,63 M, place 88,79 / 47,2 / 44,88 M: il livello alto ha esattamente il doppio di archi
+      freddi (39,3 M contro 19,76 M), un evento binario diverso dall'orientamento
+- [ ] Seconda scelta che dipende dall'ordine: l'ottimizzazione dell'uno quando entrambi i residui sono uno
+      (pesi uguali) toglie XI; togliere XJ (`PELCR_ONEPREF=1`) a 1 rank porta dd4 a 281.488 senza rovesciare i
+      nodi. `canon` = `PELCR_MIRROR=3 PELCR_ONEPREF=2` (entrambe le scelte fissate dai lati del nodo del fire):
+      dd3 4770, dd4 286.517 a 1 rank; nel cloud su più rank dd3 4424–5942, dd4 279–299 k (anche a 8 e 16 rank;
+      una run a 357 k). Read-back con `canon` verificato (test-nd 68/68, forme normali, stress 20/20). Da provare
+      sul Mac a 16 rank: `VARIANTS="mirror3 canon"`, più serie, per vedere se il raddoppio sparisce
+      Mac 07:32–07:33, 16 rank: mirror3 44,99 / 44,95 / 44,99 / 90,49 M, canon 44,95 / 44,94 / 88,84 / 44,94 M:
+      pari, il raddoppio non dipende da queste due scelte (su dd2 e dd3 nel cloud non compare)
+      iulia, dd6 a 256 thread con `mirror3` (c5d454f, vader come la run da 755 s): 832,1 s, 11.999.543.724
+      composizioni, 226 famiglie, max/mean 1,32: sul pavimento, come la run migliore di place (755,3 s,
+      11.995.149.791; il 10 % di tempo in più è la velocità per composizione, 14,4 contro 15,9 M/s). Una run sola:
+      per la frequenza del pavimento servono più run di dd5 su iulia (place e mirror3 a 64/128/256)
+- [x] Visore della riduzione passo passo (chat "visore-comparatore", 2026-12-20): due run di dd2 a 1 rank,
+      normale e `PELCR_MIRROR=3` (553 e 490 composizioni, uguali fino al passo 50, prima differenza al 51),
+      layout fisso per i nodi che non cambiano, nessuna sovrapposizione. `OUTPUT/addrev-livelli/visore/`:
+      `dd2-visore.html` (si apre nel browser), modello `viewer.html`, `build_viewer.py`, `LEGGIMI.md`. I dati
+      si rifanno con `PELCR_STEPDUMP=<file> make run FILE=dd2.plcr` (con `visore.patch`). Nel repo dal
+      2026-12-20: `agents/visore/` (LEGGIMI, `visore.patch` rifatta su 9141443, `build_viewer.py`, modelli, dump
+      e pagina di dd2; A ora va lanciata con `PELCR_MIRROR=0`)
+      Layout a strati (2026-12-20, predefinito): sorgenti sopra, bersagli sotto, livello = 1 + massimo dei
+      bersagli, nuova generazione che sale, grafo freddo a sinistra con archi blu; il layout libero resta nel menu
+      Canvas (2026-12-20): zoom che tiene fissa la dimensione dei nodi, risalto del passo, dati per differenze;
+      `dd3-m3-visore.html` (dd3 modo 3, 8.253 passi, 98 livelli). Da fare se serve: dd3 normale come seconda run
+- [ ] Visore: guardare dove A e B si separano (passo 51: n13 fa due fire, n47 e n48 rovesciati in B; passo 148:
+      primo ADDREV in B, nello stesso passo A fa due fire; in A il primo ADDREV è al 317) e quali catene unarie restano congelate in A
+- [x] Separare i contatori del lavoro: `edge_compositions` resta il conteggio ordinario compatibile,
+      `addrev_compositions` conta le concatenazioni ADDREV e `one_optimizations` era già disponibile. I contatori
+      sono azzerati per termine, riportati nei log/stats e aggregati anche dal backend persistente; l'implementazione
+      non introduce safe-operator.
 - [ ] dd-n I I come banco di prova: BOHM lo riduce con poche interazioni, PELCR supera 5 GB già a dd3 I I
 - Riferimento, non da implementare per ora: bozza dei safe operators speculativi su DVR (`Ped000628.tex`,
   copia in `agents/paper/`; paper: vedi la sezione "Paper sui safe operators in DVR")
@@ -165,9 +218,18 @@ read-back il 2026-12-09 (`claude/PELCR-frontend-backend.md`, `claude/PELCR-verif
 - [ ] Frontend SINK con scarto locale nei rank del backend (oggi gli archi freddi viaggiano fino al frontend anche
       con `PELCR_COLD_SINK=count`). Disegno in `claude/PELCR-frontend-backend.md`; prima va dimostrato che i debiti
       di EOT raggruppati per rank non anticipino la fine del termine
-- [ ] Frontend con la sintassi di Lean (proposta nello stesso documento): prima solo la sintassi (`fun x => t`,
-      applicazione per giustapposizione, `def`, `#reduce`, `choice t u` per `[t + u]`), poi un metaprogramma Lean
-      che esporta le `Expr` senza tipi. Tocca i sorgenti: serve il consenso di Marco
+- [x] Frontend con la sintassi di Lean, strada 1, solo la sintassi (Marco, 2026-12-19; non committato, patch in
+      `OUTPUT/cloud-transfer/lean-frontend.patch`): `lean.fl`, `lean.y`, `h/lean.h`, scelto dall'estensione `.lean`
+      in `#open` e in `make run|nf FILE=lean/x.lean` (anche `LEANEXPR='...'`); `make nf` stampa la forma normale
+      anche come `fun v0 v1 => ...`. Esempi e frammento in `pelcrexamples/lean/` (README). `make test-lean
+      [BACKEND=...]`: 19/19 gemelli `.plcr` con la stessa forma normale e le stesse statistiche a un rank
+      (dd3, dd4 solo statistiche); attraverso il backend 17/17 a NP 1, 2, 4 con PELCR_REV 0 e 1. Provato nel cloud
+      con Bison 3.8.2 e flex 2.6.4
+- [ ] Lean: compilare sul Mac (Bison 2.3) e lanciare `make test-lean`; poi commit dei file nuovi per nome
+- [ ] Lean: controllare con Lean 4 che gli esempi tipabili siano file Lean validi (`pelcrexamples/lean/PELCR.lean`
+      con `axiom choice`); nel cloud l'installazione di Lean non è stata permessa
+- [ ] Lean, strada 2: metaprogramma che esporta le `Expr` senza tipi (`#pelcr t`); numerali, `if`, `match` quando
+      il backend accetterà le costanti
 
 ### Dati distribuiti (serve al confronto completo con BOHM)
 
@@ -183,6 +245,62 @@ garbage con messaggi di decremento all'ospite; libreria delle funzioni linkata s
 - [ ] Misura proposta: incontri KONST–FUNC remoti a 1, 2, 4 rank
 
 ### Prestazioni e parallelismo
+
+Diagnosi del 2026-12-19 ("non c'è più speedup"; `OUTPUT/speedup-2026-12-19/risultati.txt`): non è una regressione
+(bisezione su dd4 a 1 e 2 rank da 2fdae2f a 5a1a54f: 2 rank sempre più lenti di 1). A 2 rank ogni azione costa
+circa il doppio (BookTable, cache miss sul nodo destinazione, impacchettamento, copia di `MPI_Bsend`, progressione
+di Open MPI) e in più c'è la ricezione: il guadagno comincia da 4–8 rank (iulia: dd4 senza ADDREV 2,6 volte a 8).
+I termini sequenziali (p333rs, catena di succ) rallentano sempre. In Safe-PELCR dd3 I I ha un budget per rank:
+i tempi non si confrontano fra NP, le composizioni al secondo sì (cap 8: 5,5 volte a 8 rank).
+
+- [ ] `make bench` misura la fine con un ciclo `sleep 1`: tempi a passi di circa 1 s, inutili per dd4. Prendere il
+      tempo all'uscita di mpirun (tocca il Makefile: serve il consenso di Marco)
+- [ ] Aggregazione dei messaggi a molti rank (2026-12-19, `OUTPUT/aggregazione-2026-12-19/risultati-cloud.txt`):
+      il timeout è di 60 azioni locali per destinazione e a fine batch si svuotano tutti i buffer, quindi le
+      azioni per messaggio MPI scendono da 31 (2 rank) a 3 (16 rank) e a 128 rank quasi ogni azione remota è un
+      messaggio; in più il controllo dei timeout costa O(p) per azione. `scripts/patches/aggregazione.patch`
+      (variabili `PELCR_AGG_*`, default = oggi) riduce i messaggi per composizione di 3–4 volte a 4–16 rank,
+      famiglie invariate. iulia, 19 dicembre (dd5 con ADDREV, `OUTPUT/aggregazione-2026-12-19/iulia-20261219-1926.txt`):
+      1,2 messaggi MPI per composizione a 64 e 128 rank (ipotesi confermata); composizioni al secondo +10–50 % con
+      le varianti, ma con ADDREV il lavoro cambia con i tempi dei messaggi (a 128 rank 45–50 M → 90 M composizioni).
+      `scan16` è più veloce a 64 e 128 rank. Senza ADDREV (lavoro fisso, `iulia-20261219-1932-rev0.txt`): `tickp`
+      1,39 / 1,48 / 1,19 volte più veloce a 32 / 64 / 128 rank (dd5 128 rank 84,7 → 71,3 s), messaggi per
+      composizione da 1,19 a 0,61 a 128 rank. Da 32 a 64 rank quasi niente, da 64 a 128 quasi il doppio:
+      provare `--map-by socket` (con `--map-by core` 32 e 64 rank stanno su un socket)
+- [ ] Posizione dei nodi nuovi (LightProcess7). Oggi un rank a turno se sembra meno carico: quasi ogni arco nuovo
+      attraversa i rank (1,8 azioni remote per composizione a 16 rank). La località pura mette tutto il lavoro su
+      un rank. `PELCR_PLACE=5` (rank di una sorgente, altrove solo verso un rank con meno della metà del carico)
+      nel cloud dimezza le azioni remote con ADDREV (1,87 → 0,94 a 16 rank) con bilanciamento simile; con
+      `tickp` i messaggi MPI per composizione calano di 3 volte. Varianti `place` e `placetickp` in
+      `scripts/aggregazione.sh`. iulia, dd5 senza ADDREV (`iulia-20261219-2138-place.txt`): `place` 158,8 / 75,2 /
+      37,8 s a 32 / 64 / 128 rank contro 204,9 / 187,2 / 84,7 di oggi (2,2–2,5 volte a 64 e 128), azioni remote per
+      composizione circa 1,0 invece di 1,8, bilanciamento 1,03–1,10; `placetickp` simile a 64 e 128 rank ma 267 s
+      a 32. Read-back validato nel cloud con `PELCR_PLACE=5` (2 e 4 rank, REV 0 e 1: 12 test, 0 FAIL, forme
+      normali identiche; `cloud-validazione-place.txt`). dd5 con ADDREV (`iulia-20261219-2201-rev1.txt`):
+      composizioni al secondo 1,65 / 1,73 volte a 64 / 128 rank, azioni remote dimezzate, bilanciamento migliore;
+      il lavoro però sta su due valori (circa 45–50 M o 89–97 M composizioni) a seconda della run.
+      **dd6 a 128 rank con `place` (19 dicembre): 3528,9 s contro 5529,5 s del 7 dicembre** (1,57 volte meno),
+      25,5·10⁹ composizioni (+6,7 %), 7,24 M al secondo (1,67 volte), 226 famiglie
+      (`iulia-20261219-2202-dd6-place.txt`). **A 256 thread hardware: 2142,9 s**, 25,0·10⁹ composizioni,
+      11,67 M al secondo (`iulia-20261219-2326-dd6-256.txt`). Con `btl_vader_free_list_max 32768` (20 dicembre):
+      **1601,7 s**, 23,97·10⁹ composizioni, 14,97 M al secondo; una run sola per configurazione, quanto venga
+      dalla lista di vader è da confermare. Restano circa 1,0 messaggi MPI per composizione
+      a 128 rank.
+- [x] `place` nei sorgenti (2026-12-20, con il consenso di Marco; commit 0cccf3e): `LightProcess9`
+      in `distribution.c` accanto a LightProcess7 (nodo sul rank di una sorgente, travaso verso rank con meno
+      del 50 % del carico), `PlacementSetup` (`PELCR_PLACE=0` torna a LightProcess7, `PELCR_PLACE_RATIO`);
+      in `combustion.c` i timeout dei buffer controllati ogni 16 azioni (`PELCR_AGG_SCAN`, 1 = prima) e le
+      varianti sperimentali spente (`PELCR_AGG_FLUSH`, `PELCR_AGG_TICK`, `PELCR_AGG_TICK_PER_RANK`).
+      Applicato con `OUTPUT/aggregazione-2026-12-19/place_edit.py` sopra le modifiche dell'altro agente.
+      `scripts/aggregazione.sh`: varianti `old` (prima) e `default` (build). Validato nel cloud sul working tree
+      (`cloud-validazione-sorgenti.txt`). Commit delle sole modifiche di `place`, senza il lavoro dell'altro
+      agente: `git apply --cached OUTPUT/aggregazione-2026-12-19/place-sorgenti.patch`, poi commit
+- [ ] Aggregazione a 128 rank: circa un messaggio MPI per composizione anche con `place`
+- [ ] Ridurre il costo di un arco remoto: BookTable con chiavi in linea (indirizzamento aperto) invece di voci
+      allocate una per una; meno copie (oggi buffer di `MPI_Bsend` più copia di vader)
+- [ ] Safe-PELCR: rifare la misura di iulia con la rifusione all'arrivo e un budget totale (non per rank)
+      (2026-12-19: `ranks.sh` con budget totale e `ranks_report.py` con le composizioni al secondo pronti e provati
+      nel cloud su 1 e 2 rank; da mettere in Safe-PELCR, poi la run su iulia la lancia Marco)
 
 - [ ] Dopo la separazione dei contatori, confrontare `PELCR_REV_CAP` e `NP` usando sia i tempi sia il lavoro per
       categoria; il solo `edge_compositions` non distingue l'effetto dell'aggregazione da quello della schedulazione
@@ -243,6 +361,9 @@ Stato: avviato il 2026-10-29; immagini pronte, manca la scelta.
   divergente cancellato).
 - La riga `Result:` a più rank è inaffidabile; con funzioni esterne stampa l'ultima costante creata, anche a un
   rank: d3triple_f dà 28 con PELCR_REV=0 e 1027 con PELCR_REV=1 (la tripla è (28, 527, 1027)).
+- ADDREV a più rank: raramente un peso supera MAXLETTERS (64) in `WeightConcat` ("weight too long"): il cap vale
+  solo per B e i pesi BA crescono. Visto su 2dd3, difficult e una volta su dd4 a 2 rank attraverso il backend
+  (2026-12-20, non ripetuto in 110 run).
 - Backend condiviso: il garbage di un termine con cancellazione continua dopo la fine del termine ed entra nei
   contatori dei termini successivi (famiglie, `hot nodes left`): ki 3 o 4 famiglie, dd2 dopo k2i 15.
 - Un file con più termini su un processo: dopo il primo termine 0 composizioni (attraverso un backend sono giusti).
@@ -250,6 +371,11 @@ Stato: avviato il 2026-10-29; immagini pronte, manca la scelta.
 
 ## Completato
 
+- 2026-12-19: frontend Lean, strada 1 (`lean.fl`, `lean.y`, `h/lean.h`, `pelcrexamples/lean/`, `make test-lean`),
+  non committato.
+- 2026-12-20: dd6 in 1601,7 s a 256 thread hardware con `place` e `btl_vader_free_list_max 32768`.
+- 2026-12-19: dd6 in 2142,9 s a 256 thread hardware e in 3528,9 s a 128 core, con la posizione dei nodi
+  `place` (prima 5529,5 s a 128 core).
 - 2026-12-19: 5a1a54f, `addrev-order.patch` (5 file) verificata nel cloud;
   driver dei test in tre classi `scripts/test_classes.sh`; esempio `pelcrexamples/dd2succ.plcr`.
 - 2026-12-12: confronti con HVM4, HVM2/Bend e BOHM 1.1 (`agents/hvm/`); disegno dei dati distribuiti.

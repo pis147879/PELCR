@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELCR, visore passo passo</title>
+<meta name="claude:search" content="Visore passo passo di due esecuzioni di PELCR, un riduttore parallelo del lambda calcolo: i due grafi affiancati, un messaggio alla volta, con i nodi, le porte, i pesi degli archi e la coda. Cursore sui passi, salto alla prima differenza, ricerca degli eventi, zoom collegato fra i due pannelli. Step-by-step graph reduction viewer and run comparator.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1f2933; --mute: #66727f; --line: #d8dde3;
+  --left: #d23b3b; --right: #2f5fd0; --hot: #ffffff; --cold: #e3e8ee;
+  --edge: #3d4651; --minus: #a3adb8; --queue: #0b8fc4; --rev: #7b3fe4;
+  --new: #18a058; --chg: #e2700e; --del: #d23b3b; --msg: #f2c230;
+  --runA: #c9790f; --runB: #0f8f80;
+  --coldedge: #3f78b5; --coldband: #edf3fa;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+body { display: flex; flex-direction: column; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+
+header { padding: 10px 16px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+header .sub { color: var(--mute); }
+
+#controls { padding: 4px 16px 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#controls button, #controls select, #controls input[type=number] {
+  font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 9px; color: var(--ink); }
+#controls button:hover { border-color: #9aa5b1; }
+#controls button.on { background: #1f2933; color: #fff; border-color: #1f2933; }
+#controls .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+#controls input[type=number] { width: 76px; }
+#controls label { color: var(--mute); display: inline-flex; gap: 4px; align-items: center; }
+#diffbtn { border-color: var(--chg) !important; color: #9a4a06 !important; }
+
+#chartwrap { padding: 0 16px 6px; }
+#chart { width: 100%; height: 84px; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+
+#panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 16px 12px; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.phead { padding: 8px 12px 6px; border-bottom: 1px solid var(--line); border-top: 4px solid var(--runA); }
+.panel.B .phead { border-top-color: var(--runB); }
+.phead .t { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.phead .lab { font-weight: 650; font-size: 14px; }
+.phead .stp { color: var(--mute); }
+.phead .stp b { color: var(--ink); }
+.cnt { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; color: var(--mute); }
+.cnt span b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.cnt .d { color: var(--new); font-weight: 600; margin-left: 2px; }
+.gwrap { flex: 1; min-height: 260px; position: relative; }
+svg.g { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; user-select: none; }
+svg.g.drag { cursor: grabbing; }
+.pfoot { border-top: 1px solid var(--line); padding: 7px 12px 9px; height: 150px; overflow: auto; }
+.msg { padding: 5px 8px; background: #fdf6dc; border-left: 3px solid var(--msg); border-radius: 4px; margin-bottom: 6px; }
+.msg.none { background: #f1f3f5; border-left-color: #c3cbd3; color: var(--mute); }
+.ev { margin: 0; padding-left: 16px; }
+.ev li { margin: 2px 0; }
+.ev li.fire::marker { color: var(--ink); }
+.ev li.one::marker { color: var(--new); }
+.ev li.rev::marker { color: var(--rev); }
+.ev li.eot::marker, .ev li.rem::marker { color: var(--mute); }
+.ev li.null::marker { color: var(--del); }
+.done { color: var(--mute); font-style: italic; }
+.sel { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.sel table { border-collapse: collapse; }
+.sel td { padding: 1px 8px 1px 0; vertical-align: top; }
+
+#legend { padding: 0 16px 10px; color: var(--mute); display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+#legend svg { vertical-align: middle; }
+#tip { position: fixed; pointer-events: none; background: #1f2933; color: #f5f7fa; padding: 6px 9px; border-radius: 6px;
+  font-size: 12px; max-width: 420px; display: none; z-index: 10; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+#tip .mono { font-size: 11.5px; }
+#help { color: var(--mute); }
+
+/* graph */
+.nb { stroke: #3d4651; stroke-width: 1.2; }
+.nb.cold { fill: var(--cold); stroke: #8794a2; }
+.nb.hot { fill: var(--hot); }
+.nb.ghost { fill: none; stroke: #9aa5b1; stroke-dasharray: 2 2; }
+.nb.gone { fill: none; stroke: var(--del); stroke-dasharray: 3 2; opacity: .6; }
+.nl { font-size: 9.5px; fill: #4a5563; text-anchor: middle; }
+.nl.cold { fill: #7d8996; font-style: italic; }
+.wl { font: 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; fill: #2b333c; text-anchor: middle;
+  paint-order: stroke; stroke: #fff; stroke-width: 3px; stroke-linejoin: round; }
+.wl.q { fill: var(--queue); }
+.wl.r { fill: var(--rev); }
+.lev { font-size: 15px; fill: #8794a2; text-anchor: middle; paint-order: stroke; stroke: #f6f8fa; stroke-width: 4px; }
+.lev.s { font-size: 12px; }
+.hit { fill: none; stroke: transparent; stroke-width: 9; pointer-events: stroke; }
+.port { stroke-width: 1.4; }
+.dim { opacity: .18; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">PELCR, visore passo passo</h1>
+  <span class="sub" id="subtitle"></span>
+</header>
+
+<div id="controls">
+  <button id="b0" title="Inizio (Home)">|&#9664;</button>
+  <button id="bm10" title="10 passi indietro (Maiusc + &#8592;)">&#9664;10</button>
+  <button id="bm1" title="Un passo indietro (&#8592;)">&#9664;</button>
+  <button id="play" title="Avvia o ferma (spazio)">&#9654; avvia</button>
+  <button id="bp1" title="Un passo avanti (&#8594;)">&#9654;</button>
+  <button id="bp10" title="10 passi avanti (Maiusc + &#8594;)">10&#9654;</button>
+  <button id="bend" title="Fine (End)">&#9654;|</button>
+  <label>passo <input type="number" id="stepin" min="0" value="0"></label>
+  <label>velocità <select id="speed"><option value="1">1/s</option><option value="3">3/s</option><option value="8" selected>8/s</option><option value="20">20/s</option></select></label>
+  <span class="sep"></span>
+  <button id="diffbtn" title="Prima differenza fra le due run (d)">prima differenza</button>
+  <label>evento <select id="evkind">
+    <option value="fire">fire</option><option value="firec">fire con nodo freddo</option>
+    <option value="one">ottimizzazione dell'uno</option><option value="null">prodotto nullo</option>
+    <option value="rev">ADDREV</option><option value="eot">EOT</option><option value="rem">nodo rimosso</option>
+  </select></label>
+  <label>in <select id="evrun"><option value="both">una delle due</option><option value="0">A</option><option value="1">B</option></select></label>
+  <button id="evprev" title="Evento precedente">&#9664;</button><button id="evnext" title="Evento successivo">&#9654;</button>
+  <span class="sep"></span>
+  <label>allinea <select id="align"><option value="step">stesso passo</option><option value="comp">stesse composizioni</option></select></label>
+  <span class="sep"></span>
+  <label>layout <select id="layout"><option value="L">a strati (combustione che sale)</option><option value="F">libero</option></select></label>
+  <button id="fit" title="Inquadra il passo (f)">inquadra</button>
+  <button id="follow" title="A ogni passo la vista, con lo stesso zoom, si sposta sul nodo che riceve il messaggio">segui il messaggio</button>
+  <button id="wlab" class="on" title="Pesi degli archi">pesi</button>
+  <button id="qlab" title="Pesi dei messaggi in coda">pesi in coda</button>
+  <button id="showq" class="on" title="Messaggi in coda">coda</button>
+</div>
+
+<div id="chartwrap"><svg id="chart"></svg></div>
+
+<div id="panels">
+  <div class="panel A" id="pA">
+    <div class="phead"><div class="t"><span class="lab"></span><span class="stp"></span></div><div class="cnt"></div></div>
+    <div class="gwrap"><svg class="g"></svg></div>
+    <div class="pfoot"></div>
+  </div>
+  <div class="panel B" id="pB">
+    <div class="phead"><div class="t"><span class="lab"></span><span class="stp"></span></div><div class="cnt"></div></div>
+    <div class="gwrap"><svg class="g"></svg></div>
+    <div class="pfoot"></div>
+  </div>
+</div>
+
+<div id="legend"></div>
+<div id="tip"></div>
+
+<svg width="0" height="0" style="position:absolute">
+  <defs>
+    <marker id="a-edge" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#3d4651"/></marker>
+    <marker id="a-minus" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#a3adb8"/></marker>
+    <marker id="a-new" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#18a058"/></marker>
+    <marker id="a-chg" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#e2700e"/></marker>
+    <marker id="a-del" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#d23b3b"/></marker>
+    <marker id="a-q" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#0b8fc4"/></marker>
+    <marker id="a-qe" viewBox="0 0 12 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L8,5 L0,9 z" fill="#0b8fc4"/><rect x="9.5" y="0" width="2.2" height="10" fill="#0b8fc4"/></marker>
+    <marker id="a-cold" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#3f78b5"/></marker>
+    <marker id="a-rev" viewBox="0 0 10 10" refX="9" refY="5" markerUnits="userSpaceOnUse" markerWidth="7.5" markerHeight="7.5" orient="auto-start-reverse"><path d="M0,1 L10,5 L0,9 z" fill="#7b3fe4"/></marker>
+  </defs>
+</svg>
+
+<script>
+const EMBEDDED = /*DATA*/null;
+
+// the data are embedded by build_viewer.py, or (published page) in data.json beside the page
+function boot(DATA) {
+'use strict';
+const LEFT = 1, RIGHT = 0;
+const HW = 17, HH = 7, PR = 4.6, GAP_X = 20;     // GAP_X: confine fra freddo e caldo (i nodi stanno oltre 40)           // half width and half height of a node, port radius
+const TYPE = {1: 'ADD', 3: 'EOT', 13: 'ADDREV', 14: 'EOTADD'};
+const SIDE = s => (s === LEFT ? 'S' : 'D');
+const SIDEW = s => (s === LEFT ? 'sinistro' : 'destro');
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const wshow = w => (w === '' ? '\u03b5' : w);   // the empty word (WeightToString without the flag one)
+
+if (!DATA) { document.body.innerHTML = '<p style="padding:20px">Nessun dato: il modello va riempito da build_viewer.py.</p>'; return; }
+
+const runs = DATA.runs;
+const NR = runs.length;
+const maxLen = Math.max(...runs.map(r => r.steps.length));
+const panels = [$('pA'), $('pB')];
+if (NR < 2) { panels[1].style.display = 'none'; $('panels').style.gridTemplateColumns = '1fr'; }
+
+$('title').textContent = DATA.title || 'PELCR, visore passo passo';
+document.title = DATA.title || document.title;
+$('subtitle').textContent = runs.map((r, i) => (NR > 1 ? 'AB'[i] + ': ' : '') + r.label + ' (' + r.steps.length + ' passi, '
+  + r.steps[r.steps.length - 1].c[0] + ' composizioni)').join('   ') + (DATA.first != null ? '   prima differenza al passo ' + DATA.first : '');
+if (DATA.first == null) $('diffbtn').disabled = true; else $('diffbtn').textContent = 'prima differenza (' + DATA.first + ')';
+
+// ---- per step: event kinds (for the navigation), node maps --------------------------------------
+const KINDS = ['fire', 'firec', 'one', 'null', 'rev', 'eot', 'rem'];
+function kindsOf(ev) {
+  const k = new Set();
+  for (const s of ev) {
+    if (/: fire, nuovo nodo freddo/.test(s)) { k.add('fire'); k.add('firec'); }
+    else if (/: fire, nuovo nodo/.test(s)) k.add('fire');
+    else if (/ottimizzazione dell'uno/.test(s)) k.add('one');
+    else if (/prodotto nullo/.test(s)) k.add('null');
+    else if (/ADDREV/.test(s)) k.add('rev');
+    else if (/^EOT/.test(s)) k.add('eot');
+    else if (/rimosso/.test(s)) k.add('rem');
+  }
+  return k;
+}
+function evClass(s) {
+  if (/: fire/.test(s)) return 'fire';
+  if (/ottimizzazione dell'uno/.test(s)) return 'one';
+  if (/ADDREV/.test(s)) return 'rev';
+  if (/prodotto nullo/.test(s)) return 'null';
+  if (/^EOT/.test(s)) return 'eot';
+  return 'rem';
+}
+for (const r of runs) {
+  for (const st of r.steps) st.k = kindsOf(st.ev);
+  r.posOf = id => r.pos[id];
+}
+
+// ---- view state -----------------------------------------------------------------------------------
+let step = 0, playing = null;
+let view = null;                 // shared viewBox {x, y, w, h}
+let follow = false, showW = true, showQW = false, showQ = true, align = 'step';
+let selected = null;             // selected node id
+let layout = 'L';                // L: a strati (sorgenti sopra, bersagli sotto, freddi a sinistra); F: libero
+for (const r of runs) {
+  r.posF = r.pos; r.posL = r.posL || r.pos; r.pos = r.posL;
+  const xs = Object.values(r.posL).map(p => p[0]);
+  r.minX = Math.min(...xs); r.maxX = Math.max(...xs);
+  r.maxLev = r.lev ? Math.max(...Object.values(r.lev)) : 0;
+}
+
+function stepOf(ri) {
+  const r = runs[ri];
+  if (align === 'comp' && ri > 0) {
+    const c = runs[0].steps[Math.min(step, runs[0].steps.length - 1)].c[0];
+    let j = 0;
+    while (j < r.steps.length - 1 && r.steps[j].c[0] < c) j++;
+    return j;
+  }
+  return Math.min(step, r.steps.length - 1);
+}
+
+// ---- geometry -----------------------------------------------------------------------------------
+function port(r, id, side) {
+  const p = r.pos[id];
+  if (!p) return null;
+  return [p[0] + (side === LEFT ? -HW - PR : HW + PR), p[1]];
+}
+// a curve leaving the port of the source outward and entering the port of the target from outside
+function curve(r, s, ss, t, ts, off) {
+  const a0 = port(r, s, ss), b0 = port(r, t, ts);
+  if (!a0 || !b0) return null;
+  const ds = ss === LEFT ? -1 : 1, dt = ts === LEFT ? -1 : 1;
+  const a = [a0[0] + ds * PR, a0[1]], b = [b0[0] + dt * (PR + 0.8), b0[1]];   // from the rim of the ports
+  const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let d = Math.max(22, Math.min(80, dist * 0.42));
+  let lift = off;
+  if (s === t || dist < 26) { d = 34; lift = off - 30; }
+  const c1 = [a[0] + ds * d, a[1] + lift], c2 = [b[0] + dt * d, b[1] + lift];
+  const mid = [(a[0] + 3 * c1[0] + 3 * c2[0] + b[0]) / 8, (a[1] + 3 * c1[1] + 3 * c2[1] + b[1]) / 8];
+  return {d: `M${a[0].toFixed(1)},${a[1].toFixed(1)} C${c1[0].toFixed(1)},${c1[1].toFixed(1)} ${c2[0].toFixed(1)},${c2[1].toFixed(1)} ${b[0].toFixed(1)},${b[1].toFixed(1)}`, mid};
+}
+
+// ---- the state of a run at a step, with the differences from the step before ---------------------
+function stateOf(ri, s) {
+  const r = runs[ri], st = r.steps[s], pr = s > 0 ? r.steps[s - 1] : null;
+  const nodes = new Map(st.n.map(n => [n[0], n]));
+  const prevNodes = pr ? new Map(pr.n.map(n => [n[0], n])) : new Map();
+  const eNow = new Set(st.e), ePrev = new Set(pr ? pr.e : []);
+  const qNow = new Set(st.q), qPrev = new Set(pr ? pr.q : []);
+  const added = st.e.filter(i => !ePrev.has(i)), removed = pr ? pr.e.filter(i => !eNow.has(i)) : [];
+  // an edge removed and one added between the same ports: changed (sign, weight or revkeep)
+  const base = i => { const e = r.E[i]; return e[0] + ':' + e[1] + '<' + e[2] + ':' + e[3]; };
+  const remByBase = new Map();
+  for (const i of removed) { const b = base(i); if (!remByBase.has(b)) remByBase.set(b, []); remByBase.get(b).push(i); }
+  const changed = new Map();      // added index -> old index
+  const gone = [];
+  for (const i of added) { const l = remByBase.get(base(i)); if (l && l.length) changed.set(i, l.shift()); }
+  for (const l of remByBase.values()) gone.push(...l);
+  const qAdded = new Set(st.q.filter(i => !qPrev.has(i)));
+  return {r, st, pr, nodes, prevNodes, added: new Set(added), changed, gone, qAdded};
+}
+
+// ---- drawing -------------------------------------------------------------------------------------
+function edgeStyle(e, isNew, isChg, cold) {
+  if (isNew && !isChg) return {stroke: 'var(--new)', w: 2.2, dash: '', m: 'a-new'};
+  if (isChg) return {stroke: 'var(--chg)', w: 2.2, dash: e[5] === 0 ? '3 3' : '', m: 'a-chg'};
+  if (e[5] === 2) return {stroke: 'var(--rev)', w: 1.5, dash: '6 3', m: 'a-rev'};
+  if (e[5] === 0) return {stroke: 'var(--minus)', w: 1, dash: '2 3', m: 'a-minus'};
+  if (cold) return {stroke: 'var(--coldedge)', w: 1.4, dash: '', m: 'a-cold'};   // arco freddo: sta in un nodo freddo
+  return {stroke: 'var(--edge)', w: 1.3, dash: '', m: 'a-edge'};
+}
+
+function render() {
+  const sel = selected;
+  for (let ri = 0; ri < NR; ri++) drawPanel(ri, sel);
+  drawChartCursor();
+  $('stepin').value = step;
+}
+
+function drawPanel(ri, sel) {
+  const P = panels[ri], r = runs[ri], s = stepOf(ri);
+  const S = stateOf(ri, s);
+  const st = S.st;
+  if (sel != null && !S.nodes.has(sel) && !S.prevNodes.has(sel)) sel = null;   // not here: nothing dimmed
+  const svg = P.querySelector('svg.g');
+  const out = [], hits = [], labels = [], over = [], nodeHits = [];
+  const groups = new Map();
+  const offOf = (a, as, b, bs) => {
+    const k = a + ':' + as + '>' + b + ':' + bs;
+    const n = groups.get(k) || 0; groups.set(k, n + 1);
+    return n === 0 ? 0 : (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 9;
+  };
+  const touches = (a, b) => sel != null && (a === sel || b === sel);
+  const dimmed = (a, b) => sel != null && !(a === sel || b === sel);
+
+  // layout a strati: fascia del grafo freddo a sinistra e righe dei livelli
+  if (layout === 'L' && r.lev) {
+    out.push(`<rect x="-100000" y="-100000" width="100000" height="200000" fill="var(--coldband)"/>`);
+    for (let k = 0; k <= r.maxLev; k++) {
+      const y = -k * r.DY;
+      out.push(`<line x1="-100000" x2="100000" y1="${y}" y2="${y}" stroke="#e6e9ee" stroke-width="1"/>`);
+    }
+    labels.push(...Array.from({length: r.maxLev + 1}, (_, k) =>
+      `<text class="lev" x="0" y="${-k * r.DY + 5}">${k}</text>`));
+    labels.push(`<text class="lev s" x="0" y="${r.DY * 0.45}">livello</text>`);
+    out.push(`<text x="${-GAP_X - 6}" y="${r.DY * 0.8}" font-size="14" fill="#3f78b5" text-anchor="end">\u2190 grafo freddo</text>`);
+    out.push(`<text x="${GAP_X + 6}" y="${r.DY * 0.8}" font-size="14" fill="#9a4a06">grafo caldo \u2192</text>`);
+  }
+  // the message of the step (under everything)
+  if (st.m >= 0) {
+    const m = r.Q[st.m];
+    if (m[0] === 3) {
+      const p = port(r, m[1], m[2]);
+      if (p) out.push(`<circle cx="${p[0]}" cy="${p[1]}" r="11" fill="var(--msg)" opacity=".55"/>`);
+    } else {
+      const c = curve(r, m[1], m[2], m[4], m[5], 0);
+      if (c) out.push(`<path d="${c.d}" fill="none" stroke="var(--msg)" stroke-width="7" stroke-linecap="round" opacity=".55"/>`);
+    }
+  }
+  // edges that went away in this step
+  for (const i of S.gone) {
+    const e = r.E[i];
+    const c = curve(r, e[2], e[3], e[0], e[1], offOf(e[2], e[3], e[0], e[1]));
+    if (!c) continue;
+    out.push(`<path d="${c.d}" fill="none" stroke="var(--del)" stroke-width="1.6" stroke-dasharray="4 3" opacity=".55" marker-end="url(#a-del)"/>`);
+    hits.push(`<path class="hit" d="${c.d}" data-k="g" data-r="${ri}" data-i="${i}"/>`);
+  }
+  // the edges of the graph
+  for (const i of st.e) {
+    const e = r.E[i];
+    const isNew = S.added.has(i), isChg = S.changed.has(i);
+    const c = curve(r, e[2], e[3], e[0], e[1], offOf(e[2], e[3], e[0], e[1]));
+    if (!c) continue;
+    const tn = S.nodes.get(e[0]);
+    const y = edgeStyle(e, isNew, isChg, tn && tn[1]);
+    const cls = dimmed(e[2], e[0]) ? ' class="dim"' : '';
+    const wd = touches(e[2], e[0]) ? y.w + 1 : y.w;
+    out.push(`<path${cls} d="${c.d}" fill="none" stroke="${y.stroke}" stroke-width="${wd}"${y.dash ? ` stroke-dasharray="${y.dash}"` : ''} marker-end="url(#${y.m})"/>`);
+    if (e[6]) {                                     // revkeep: waits for its ADDREV
+      const p = port(r, e[0], e[1]);
+      if (p) over.push(`<circle cx="${p[0]}" cy="${p[1]}" r="7.5" fill="none" stroke="var(--rev)" stroke-width="1.3"/>`);
+    }
+    hits.push(`<path class="hit" d="${c.d}" data-k="e" data-r="${ri}" data-i="${i}"/>`);
+    if (showW && !dimmed(e[2], e[0])) labels.push(`<text class="wl${e[5] === 2 ? ' r' : ''}" x="${c.mid[0].toFixed(1)}" y="${(c.mid[1] - 3).toFixed(1)}">${esc(wshow(e[4]))}</text>`);
+  }
+  // the queue
+  const pendingEot = new Map();
+  if (showQ) for (const i of st.q) {
+    const q = r.Q[i];
+    if (q[0] === 3) { const k = q[1] + ':' + q[2]; pendingEot.set(k, (pendingEot.get(k) || 0) + 1); continue; }
+    const c = curve(r, q[1], q[2], q[4], q[5], offOf(q[1], q[2], q[4], q[5]) + 4);
+    if (!c) continue;
+    const isNew = S.qAdded.has(i);
+    const col = q[0] === 13 ? 'var(--rev)' : 'var(--queue)';
+    const mk = q[0] === 13 ? 'a-rev' : (q[0] === 14 ? 'a-qe' : 'a-q');
+    const cls = dimmed(q[1], q[4]) ? ' class="dim"' : '';
+    out.push(`<path${cls} d="${c.d}" fill="none" stroke="${col}" stroke-width="${isNew ? 1.9 : 1.1}" stroke-dasharray="${q[8] ? '1.5 3' : '5 4'}" opacity="${isNew ? 1 : 0.75}" marker-end="url(#${mk})"/>`);
+    hits.push(`<path class="hit" d="${c.d}" data-k="q" data-r="${ri}" data-i="${i}"/>`);
+    if (showQW && !dimmed(q[1], q[4])) labels.push(`<text class="wl ${q[0] === 13 ? 'r' : 'q'}" x="${c.mid[0].toFixed(1)}" y="${(c.mid[1] - 3).toFixed(1)}">${esc(wshow(q[7]))}</text>`);
+  }
+  // the nodes: alive, referenced but not yet created (ghost), removed in this step (gone)
+  const drawn = new Set();
+  const nodeSvg = (id, kind, n) => {
+    const p = r.pos[id];
+    if (!p) return;
+    drawn.add(id);
+    const x = p[0], y = p[1];
+    const cold = n && n[1];
+    const dim = sel != null && sel !== id && !isNeighbour(st, r, id, sel);
+    const g = [`<g${dim ? ' class="dim"' : ''}>`];
+    if (sel === id) g.push(`<rect x="${x - HW - 12}" y="${y - HH - 7}" width="${2 * HW + 24}" height="${2 * HH + 14}" rx="9" fill="none" stroke="var(--msg)" stroke-width="3"/>`);
+    if (kind === 'new') g.push(`<rect x="${x - HW - 4}" y="${y - HH - 4}" width="${2 * HW + 8}" height="${2 * HH + 8}" rx="7" fill="none" stroke="var(--new)" stroke-width="2"/>`);
+    const bc = kind === 'ghost' ? 'ghost' : kind === 'gone' ? 'gone' : (cold ? 'cold' : 'hot');
+    g.push(`<rect class="nb ${bc}" x="${x - HW}" y="${y - HH}" width="${2 * HW}" height="${2 * HH}" rx="5"/>`);
+    if (kind !== 'ghost' && kind !== 'gone') {
+      for (const side of [LEFT, RIGHT]) {
+        const px = x + (side === LEFT ? -HW - PR : HW + PR);
+        const closed = side === LEFT ? n[2] : n[3];
+        const col = side === LEFT ? 'var(--left)' : 'var(--right)';
+        g.push(`<circle class="port" cx="${px}" cy="${y}" r="${PR}" fill="${closed ? col : '#fff'}" stroke="${col}"/>`);
+        const pe = pendingEot.get(id + ':' + side);
+        if (pe) g.push(`<circle cx="${px}" cy="${y}" r="${PR + 3.5}" fill="none" stroke="${col}" stroke-width="1.2" stroke-dasharray="2 2"/>`);
+      }
+    }
+    g.push(`<text class="nl${cold ? ' cold' : ''}" x="${x}" y="${y + 3.2}">n${id}</text>`);
+    nodeHits.push(`<rect x="${x - HW - PR * 2}" y="${y - HH - 2}" width="${2 * HW + PR * 4}" height="${2 * HH + 4}" fill="transparent" data-k="n" data-r="${ri}" data-id="${id}" data-kind="${kind}"/>`);
+    g.push('</g>');
+    over.push(g.join(''));
+  };
+  for (const [id, n] of S.nodes) nodeSvg(id, S.pr && !S.prevNodes.has(id) ? 'new' : 'live', n);
+  for (const [id, n] of S.prevNodes) if (!S.nodes.has(id)) nodeSvg(id, 'gone', n);
+  const refs = new Set();
+  for (const i of st.e) { const e = r.E[i]; refs.add(e[0]); refs.add(e[2]); }
+  for (const i of st.q) { const q = r.Q[i]; refs.add(q[1]); refs.add(q[4]); }
+  for (const id of refs) if (!drawn.has(id) && id > 0) nodeSvg(id, 'ghost', null);
+
+  svg.innerHTML = out.join('') + labels.join('') + over.join('') + hits.join('') + nodeHits.join('');
+  setView(svg);
+
+  // header
+  const done = s === r.steps.length - 1 && step >= r.steps.length - 1;
+  P.querySelector('.lab').textContent = (NR > 1 ? 'AB'[ri] + '  ' : '') + r.label;
+  P.querySelector('.stp').innerHTML = `passo <b>${s}</b> / ${r.steps.length - 1}` + (done ? ' <span class="done">(finita)</span>' : '');
+  const c = st.c, pc = S.pr ? S.pr.c : [0, 0, 0, 0, 0];
+  const names = ['composizioni', 'fire', "ott. dell'uno", 'ADDREV inviati', 'pesi cambiati da ADDREV'];
+  let hot = 0, cold = 0; for (const n of st.n) n[1] ? cold++ : hot++;
+  const plus = st.e.filter(i => r.E[i][5] === 1).length;
+  P.querySelector('.cnt').innerHTML = names.map((nm, k) => `<span>${nm} <b>${c[k]}</b>${c[k] > pc[k] ? `<span class="d">+${c[k] - pc[k]}</span>` : ''}</span>`).join('')
+    + `<span>nodi <b>${hot}</b> caldi, <b>${cold}</b> freddi</span><span>archi <b>${st.e.length}</b> (${plus} attivi)</span><span>coda <b>${st.q.length}</b></span>`;
+
+  // foot: the message of the step, the events, the selected node
+  const f = [];
+  if (st.m >= 0) f.push(`<div class="msg">${describeMsg(r.Q[st.m], true)}</div>`);
+  else f.push(`<div class="msg none">passo 0: il grafo iniziale è ancora tutto in coda</div>`);
+  if (st.ev.length) f.push('<ul class="ev">' + st.ev.map(x => `<li class="${evClass(x)}">${esc(x)}</li>`).join('') + '</ul>');
+  else if (st.m >= 0) f.push('<div class="done">nessuna composizione</div>');
+  if (sel != null) f.push(selInfo(r, st, sel));
+  P.querySelector('.pfoot').innerHTML = f.join('');
+}
+
+function isNeighbour(st, r, id, sel) {
+  for (const i of st.e) { const e = r.E[i]; if ((e[0] === id && e[2] === sel) || (e[2] === id && e[0] === sel)) return true; }
+  for (const i of st.q) { const q = r.Q[i]; if ((q[1] === id && q[4] === sel) || (q[4] === id && q[1] === sel)) return true; }
+  return false;
+}
+
+function describeMsg(m, bold) {
+  const b = x => bold ? `<b>${x}</b>` : x;
+  const w = `<span class="mono">${esc(wshow(m[7]))}</span>`;
+  const cs = m[3] === 0 ? ', freddo' : '';   // sto of PELCR: IN = 1 hot, OUT = 0 cold
+  if (m[0] === 3) return `${b('EOT')}: chiude il lato ${SIDEW(m[2])} di n${m[1]}`;
+  if (m[0] === 13) return `${b('ADDREV')}: (${w}, ADDREV) da n${m[1]} (lato ${SIDEW(m[2])}) a n${m[4]}, lato ${SIDEW(m[5])}`;
+  const t = m[0] === 14 ? 'EOTADD' : 'ADD';
+  return `${b(t)}: arco da n${m[1]} (lato ${SIDEW(m[2])}${cs}) a n${m[4]} (lato ${SIDEW(m[5])}${m[6] === 0 ? ', freddo' : ''}), peso ${w}` + (m[0] === 14 ? ', con l\'EOT del lato' : '') + (m[8] ? ' [buffer locale]' : '');
+}
+
+function selInfo(r, st, id) {
+  const n = st.n.find(x => x[0] === id);
+  const rows = [];
+  for (const side of [LEFT, RIGHT]) {
+    const es = st.e.map(i => r.E[i]).filter(e => e[0] === id && e[1] === side);
+    rows.push(`<tr><td>lato ${SIDEW(side)}${n ? (side === LEFT ? (n[2] ? ', chiuso' : ', aperto') : (n[3] ? ', chiuso' : ', aperto')) : ''}</td><td class="mono">${es.length ? es.map(e => `n${e[2]}.${SIDE(e[3])} ${esc(wshow(e[4]))}${e[5] === 0 ? ' (scaricato)' : e[5] === 2 ? ' (ADDREV)' : ''}${e[6] ? ' [revkeep]' : ''}`).join('<br>') : '—'}</td></tr>`);
+  }
+  const outE = st.e.map(i => r.E[i]).filter(e => e[2] === id);
+  rows.push(`<tr><td>archi uscenti</td><td class="mono">${outE.length ? outE.map(e => `${SIDE(e[3])} → n${e[0]}.${SIDE(e[1])} ${esc(wshow(e[4]))}`).join('<br>') : '—'}</td></tr>`);
+  const st0 = n ? (n[1] ? 'freddo' : 'caldo') : (r.pos[id] ? 'non presente in questo passo' : 'mai esistito in questa run');
+  return `<div class="sel"><b>n${id}</b> (${st0})<table>${rows.join('')}</table></div>`;
+}
+
+// ---- shared zoom and pan ---------------------------------------------------------------------------
+function bboxOf(ids) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const [r, id] of ids) {
+    const p = r.pos[id]; if (!p) continue;
+    x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]);
+  }
+  if (x0 === Infinity) return {x: -200, y: -150, w: 400, h: 300};
+  const m = 60;
+  return {x: x0 - m, y: y0 - m, w: x1 - x0 + 2 * m, h: y1 - y0 + 2 * m};
+}
+function fitStep() {
+  const ids = [];
+  for (let ri = 0; ri < NR; ri++) {
+    const r = runs[ri], st = r.steps[stepOf(ri)];
+    for (const n of st.n) ids.push([r, n[0]]);
+    for (const i of st.e) { ids.push([r, r.E[i][0]]); ids.push([r, r.E[i][2]]); }
+    for (const i of st.q) { ids.push([r, r.Q[i][1]]); ids.push([r, r.Q[i][4]]); }
+  }
+  view = fitAspect(bboxOf(ids));
+}
+function fitAspect(b) {
+  const svg = panels[0].querySelector('svg.g');
+  const W = svg.clientWidth || 600, H = svg.clientHeight || 400;
+  const a = W / H;
+  if (b.w / b.h > a) { const h = b.w / a; b.y -= (h - b.h) / 2; b.h = h; }
+  else { const w = b.h * a; b.x -= (w - b.w) / 2; b.w = w; }
+  return b;
+}
+function setView(svg) {
+  if (!view) fitStep();
+  svg.setAttribute('viewBox', `${view.x} ${view.y} ${view.w} ${view.h}`);
+}
+function applyView() { for (let ri = 0; ri < NR; ri++) setView(panels[ri].querySelector('svg.g')); }
+
+for (let ri = 0; ri < NR; ri++) {
+  const svg = panels[ri].querySelector('svg.g');
+  svg.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    const rc = svg.getBoundingClientRect();
+    const fx = (ev.clientX - rc.left) / rc.width, fy = (ev.clientY - rc.top) / rc.height;
+    const k = Math.exp(ev.deltaY * 0.0015);
+    const px = view.x + fx * view.w, py = view.y + fy * view.h;
+    view.w *= k; view.h *= k; view.x = px - fx * view.w; view.y = py - fy * view.h;
+    applyView();
+  }, {passive: false});
+  let drag = null;
+  svg.addEventListener('pointerdown', ev => {
+    drag = {x: ev.clientX, y: ev.clientY, v: Object.assign({}, view), moved: false, t: ev.target};
+    svg.setPointerCapture(ev.pointerId); svg.classList.add('drag');
+  });
+  svg.addEventListener('pointermove', ev => {
+    if (!drag) { hover(ev); return; }
+    const rc = svg.getBoundingClientRect();
+    const dx = (ev.clientX - drag.x) * view.w / rc.width, dy = (ev.clientY - drag.y) * view.h / rc.height;
+    if (Math.abs(ev.clientX - drag.x) + Math.abs(ev.clientY - drag.y) > 3) drag.moved = true;
+    view.x = drag.v.x - dx; view.y = drag.v.y - dy;
+    applyView();
+  });
+  svg.addEventListener('pointerup', ev => {
+    svg.classList.remove('drag');
+    if (drag && !drag.moved) {
+      const t = drag.t;
+      if (t && t.dataset && t.dataset.k === 'n') { const id = +t.dataset.id; selected = (selected === id) ? null : id; }
+      else selected = null;
+      render();
+    }
+    drag = null;
+  });
+  svg.addEventListener('pointerleave', () => { $('tip').style.display = 'none'; });
+}
+
+// ---- tooltips ----------------------------------------------------------------------------------------
+function hover(ev) {
+  const t = ev.target, tip = $('tip');
+  if (!t.dataset || !t.dataset.k) { tip.style.display = 'none'; return; }
+  const r = runs[+t.dataset.r], st = r.steps[stepOf(+t.dataset.r)];
+  let h = '';
+  if (t.dataset.k === 'n') {
+    const id = +t.dataset.id, n = st.n.find(x => x[0] === id);
+    const kind = t.dataset.kind;
+    h = `<b>n${id}</b> ` + (kind === 'ghost' ? '(non ancora creato: lo crea il primo messaggio che arriva)' : kind === 'gone' ? '(rimosso in questo passo)'
+      : `${n[1] ? 'freddo' : 'caldo'}, lato sinistro ${n[2] ? 'chiuso' : 'aperto'}, lato destro ${n[3] ? 'chiuso' : 'aperto'}`);
+    const inL = st.e.filter(i => r.E[i][0] === id && r.E[i][1] === LEFT).length, inR = st.e.filter(i => r.E[i][0] === id && r.E[i][1] === RIGHT).length;
+    const outN = st.e.filter(i => r.E[i][2] === id).length;
+    h += `<br>archi: ${inL} sul lato sinistro, ${inR} sul destro, ${outN} uscenti<br><span style="opacity:.7">clic per evidenziarlo nei due pannelli</span>`;
+  } else if (t.dataset.k === 'e' || t.dataset.k === 'g') {
+    const e = r.E[+t.dataset.i];
+    h = (t.dataset.k === 'g' ? '<b>arco tolto in questo passo</b><br>' : '') +
+      `arco da n${e[2]} (lato ${SIDEW(e[3])}) a n${e[0]} (lato ${SIDEW(e[1])})<br>peso <span class="mono">${esc(wshow(e[4]))}</span><br>` +
+      (e[5] === 1 ? 'PLUS (attivo)' : e[5] === 0 ? 'MINUS (scaricato)' : 'ADDREV tenuto dal nodo (REVSIGN)') + (e[6] ? ', revkeep: aspetta il suo ADDREV' : '');
+  } else if (t.dataset.k === 'q') {
+    h = 'in coda: ' + describeMsg(r.Q[+t.dataset.i], true);
+  }
+  tip.innerHTML = h;
+  tip.style.display = 'block';
+  const x = Math.min(ev.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+  const y = Math.min(ev.clientY + 14, window.innerHeight - tip.offsetHeight - 8);
+  tip.style.left = x + 'px'; tip.style.top = y + 'px';
+}
+
+// ---- the chart of the compositions --------------------------------------------------------------
+const chart = $('chart');
+let chartGeom = null;
+function drawChart() {
+  // top lane: the compositions of each run, step by step; bottom lane: A - B at the same step
+  const W = chart.clientWidth, H = chart.clientHeight, padL = 44, padR = 10, padT = 7;
+  const top1 = padT, bot1 = H - 34, top2 = H - 28, bot2 = H - 6;
+  const maxC = Math.max(...runs.map(r => r.steps[r.steps.length - 1].c[0]), 1);
+  const X = s => padL + (W - padL - padR) * s / Math.max(maxLen - 1, 1);
+  const Y = c => top1 + (bot1 - top1) * (1 - c / maxC);
+  chartGeom = {X, padL, padR, W};
+  const parts = [`<line x1="${padL}" x2="${W - padR}" y1="${Y(0)}" y2="${Y(0)}" stroke="#d8dde3"/>`,
+    `<text x="${padL - 6}" y="${Y(maxC) + 8}" text-anchor="end" font-size="10" fill="#66727f">${maxC}</text>`,
+    `<text x="${padL - 6}" y="${Y(0) + 3}" text-anchor="end" font-size="10" fill="#66727f">0</text>`,
+    `<text x="${padL + 6}" y="${top1 + 10}" font-size="10" fill="#66727f">composizioni a ogni passo` + (NR > 1 ? ` (<tspan fill="var(--runA)">A</tspan>, <tspan fill="var(--runB)">B</tspan>)` : '') + `</text>`];
+  if (DATA.first != null) parts.push(`<line x1="${X(DATA.first)}" x2="${X(DATA.first)}" y1="${top1}" y2="${bot2}" stroke="var(--chg)" stroke-dasharray="3 3"/>`);
+  runs.forEach((r, ri) => {
+    const pts = r.steps.map((st, s) => `${X(s).toFixed(1)},${Y(st.c[0]).toFixed(1)}`).join(' ');
+    parts.push(`<polyline points="${pts}" fill="none" stroke="${ri ? 'var(--runB)' : 'var(--runA)'}" stroke-width="1.6"/>`);
+  });
+  if (NR > 1) {
+    const a = runs[0].steps, b = runs[1].steps, D = [];
+    for (let s = 0; s < maxLen; s++) D.push(a[Math.min(s, a.length - 1)].c[0] - b[Math.min(s, b.length - 1)].c[0]);
+    const M = Math.max(1, ...D.map(Math.abs));
+    const mid = (top2 + bot2) / 2, Y2 = d => mid - (bot2 - top2) / 2 * d / M;
+    parts.push(`<line x1="${padL}" x2="${W - padR}" y1="${mid}" y2="${mid}" stroke="#d8dde3"/>`);
+    parts.push(`<text x="${padL - 6}" y="${mid + 3}" text-anchor="end" font-size="10" fill="#66727f">A−B</text>`);
+    parts.push(`<polygon points="${X(0)},${mid} ${D.map((d, s) => `${X(s).toFixed(1)},${Y2(d).toFixed(1)}`).join(' ')} ${X(maxLen - 1)},${mid}" fill="#e2700e" opacity=".6"/>`);
+    parts.push(`<text x="${W - padR - 4}" y="${top2 + 8}" text-anchor="end" font-size="10" fill="#66727f">differenza A − B allo stesso passo (max ${M})</text>`);
+  }
+  parts.push(`<line id="cur" y1="${top1 - 3}" y2="${bot2 + 3}" stroke="#1f2933" stroke-width="1.5"/>`);
+  chart.innerHTML = parts.join('');
+  drawChartCursor();
+}
+function drawChartCursor() {
+  const c = chart.querySelector('#cur');
+  if (c && chartGeom) { const x = chartGeom.X(step); c.setAttribute('x1', x); c.setAttribute('x2', x); }
+}
+function chartStep(ev) {
+  const rc = chart.getBoundingClientRect();
+  const f = (ev.clientX - rc.left - chartGeom.padL) / (rc.width - chartGeom.padL - chartGeom.padR);
+  go(Math.round(f * (maxLen - 1)));
+}
+let chartDrag = false;
+chart.addEventListener('pointerdown', ev => { chartDrag = true; chart.setPointerCapture(ev.pointerId); chartStep(ev); });
+chart.addEventListener('pointermove', ev => { if (chartDrag) chartStep(ev); });
+chart.addEventListener('pointerup', () => { chartDrag = false; });
+
+// ---- navigation ----------------------------------------------------------------------------------------
+// follow: the view keeps its zoom and moves to the node that receives the message of the step
+function centerOnMessage() {
+  for (let ri = 0; ri < NR; ri++) {
+    const r = runs[ri], st = r.steps[stepOf(ri)];
+    if (st.m < 0) continue;
+    const m = r.Q[st.m], id = m[0] === 3 ? m[1] : m[4], p = r.pos[id];
+    if (!p) continue;
+    view.x = p[0] - view.w / 2; view.y = p[1] - view.h / 2;
+    return;
+  }
+}
+function go(s) {
+  step = Math.max(0, Math.min(maxLen - 1, s));
+  if (follow) centerOnMessage();
+  render();
+}
+function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('play').innerHTML = '&#9654; avvia'; } }
+function togglePlay() {
+  if (playing) { stopPlay(); return; }
+  if (step >= maxLen - 1) step = 0;
+  $('play').innerHTML = '&#10074;&#10074; ferma';
+  playing = setInterval(() => { if (step >= maxLen - 1) { stopPlay(); return; } go(step + 1); }, 1000 / +$('speed').value);
+}
+function findEvent(dir) {
+  const kind = $('evkind').value, which = $('evrun').value;
+  for (let s = step + dir; s >= 0 && s < maxLen; s += dir) {
+    for (let ri = 0; ri < NR; ri++) {
+      if (which !== 'both' && +which !== ri) continue;
+      const r = runs[ri];
+      if (s < r.steps.length && r.steps[s].k.has(kind)) { go(s); return; }
+    }
+  }
+}
+$('b0').onclick = () => go(0);
+$('bm10').onclick = () => go(step - 10);
+$('bm1').onclick = () => go(step - 1);
+$('bp1').onclick = () => go(step + 1);
+$('bp10').onclick = () => go(step + 10);
+$('bend').onclick = () => go(maxLen - 1);
+$('play').onclick = togglePlay;
+$('speed').onchange = () => { if (playing) { stopPlay(); togglePlay(); } };
+$('stepin').max = maxLen - 1;
+$('stepin').onchange = () => go(+$('stepin').value || 0);
+$('diffbtn').onclick = () => { if (DATA.first != null) go(DATA.first); };
+$('evprev').onclick = () => findEvent(-1);
+$('evnext').onclick = () => findEvent(1);
+$('align').onchange = () => { align = $('align').value; render(); };
+$('fit').onclick = () => { fitStep(); applyView(); };
+$('layout').onchange = () => { layout = $('layout').value; for (const r of runs) r.pos = layout === 'L' ? r.posL : r.posF; fitStep(); render(); };
+const toggle = (id, get, set) => { $(id).onclick = () => { set(!get()); $(id).classList.toggle('on', get()); render(); }; };
+toggle('follow', () => follow, v => { follow = v; if (v) centerOnMessage(); });
+toggle('wlab', () => showW, v => { showW = v; });
+toggle('qlab', () => showQW, v => { showQW = v; });
+toggle('showq', () => showQ, v => { showQ = v; });
+document.addEventListener('keydown', ev => {
+  if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
+  if (ev.key === 'ArrowRight') { go(step + (ev.shiftKey ? 10 : 1)); ev.preventDefault(); }
+  else if (ev.key === 'ArrowLeft') { go(step - (ev.shiftKey ? 10 : 1)); ev.preventDefault(); }
+  else if (ev.key === 'Home') go(0);
+  else if (ev.key === 'End') go(maxLen - 1);
+  else if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }
+  else if (ev.key === 'd' && DATA.first != null) go(DATA.first);
+  else if (ev.key === 'f') { fitStep(); applyView(); }
+  else if (ev.key === 'Escape') { selected = null; render(); }
+});
+window.addEventListener('resize', () => { drawChart(); if (view) { view = fitAspect(view); applyView(); } });
+
+// ---- legend ----------------------------------------------------------------------------------------------
+const lg = (svg, txt) => `<span><svg width="44" height="16">${svg}</svg> ${txt}</span>`;
+$('legend').innerHTML = [
+  lg('<rect x="9" y="4" width="26" height="9" rx="4" fill="#fff" stroke="#3d4651"/><circle cx="5" cy="8.5" r="3.6" fill="#fff" stroke="#d23b3b" stroke-width="1.3"/><circle cx="39" cy="8.5" r="3.6" fill="#2f5fd0" stroke="#2f5fd0"/>', 'nodo caldo: porta sinistra rossa, destra blu; piena = lato chiuso (EOT)'),
+  lg('<rect x="9" y="4" width="26" height="9" rx="4" fill="#e3e8ee" stroke="#8794a2"/>', 'nodo freddo'),
+  lg('<rect x="9" y="4" width="26" height="9" rx="4" fill="none" stroke="#9aa5b1" stroke-dasharray="2 2"/>', 'non ancora creato'),
+  lg('<path d="M2,8 H40" stroke="#3d4651" stroke-width="1.4" marker-end="url(#a-edge)"/>', 'arco (dalla porta della sorgente a quella del bersaglio)'),
+  lg('<path d="M2,8 H40" stroke="#3f78b5" stroke-width="1.4" marker-end="url(#a-cold)"/>', 'arco freddo (in un nodo freddo)'),
+  lg('<rect x="2" y="2" width="40" height="12" fill="#edf3fa"/>', 'a strati: fascia del grafo freddo; sorgenti (assiomi) sopra, bersagli (cut) sotto'),
+  lg('<path d="M2,8 H40" stroke="#a3adb8" stroke-dasharray="2 3" marker-end="url(#a-minus)"/>', 'scaricato (MINUS)'),
+  lg('<path d="M2,8 H40" stroke="#7b3fe4" stroke-dasharray="6 3" stroke-width="1.5" marker-end="url(#a-rev)"/>', 'ADDREV tenuto o in coda'),
+  lg('<circle cx="22" cy="8" r="6" fill="none" stroke="#7b3fe4" stroke-width="1.3"/>', 'revkeep'),
+  lg('<path d="M2,8 H40" stroke="#0b8fc4" stroke-dasharray="5 4" marker-end="url(#a-q)"/>', 'in coda (ADD)'),
+  lg('<path d="M2,8 H38" stroke="#0b8fc4" stroke-dasharray="5 4" marker-end="url(#a-qe)"/>', 'in coda con EOT (EOTADD)'),
+  lg('<circle cx="22" cy="8" r="6" fill="none" stroke="#d23b3b" stroke-dasharray="2 2"/>', 'EOT in coda'),
+  lg('<path d="M2,8 H40" stroke="#f2c230" stroke-width="7" opacity=".55"/>', 'messaggio del passo'),
+  lg('<path d="M2,8 H40" stroke="#18a058" stroke-width="2.2"/>', 'nuovo'),
+  lg('<path d="M2,8 H40" stroke="#e2700e" stroke-width="2.2"/>', 'cambiato (segno o peso)'),
+  lg('<path d="M2,8 H40" stroke="#d23b3b" stroke-dasharray="4 3" opacity=".6"/>', 'tolto'),
+  '<span id="help">rotella: zoom; trascina: sposta (i due pannelli insieme); clic su un nodo: evidenzialo; &#8592; &#8594; passi, Maiusc ×10, spazio avvia, d prima differenza, f inquadra</span>'
+].join('');
+
+drawChart();
+fitStep();
+render();
+window.__pelcrViewer = {go, get step() { return step; }, runs};
+}
+if (EMBEDDED) boot(EMBEDDED);
+else fetch('data.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(boot)
+  .catch(() => boot(null));
+</script>
+</body>
+</html>

@@ -1,0 +1,794 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PELCR, visore passo passo</title>
+<meta name="claude:search" content="Visore passo passo di esecuzioni di PELCR, un riduttore parallelo del lambda calcolo: i grafi affiancati, un messaggio alla volta, con i nodi, le porte, i pesi degli archi e la coda, a strati come una combustione che sale. Cursore sui passi, salto alla prima differenza, ricerca degli eventi, zoom collegato che tiene fissa la dimensione dei nodi. Step-by-step graph reduction viewer and run comparator.">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6f7f9; --panel: #ffffff; --ink: #1f2933; --mute: #66727f; --line: #d8dde3;
+  --new: #18a058; --chg: #e2700e; --msg: #f2c230; --runA: #c9790f; --runB: #0f8f80;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+body { display: flex; flex-direction: column; }
+code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; }
+header { padding: 10px 16px 6px; display: flex; align-items: baseline; gap: 14px; flex-wrap: wrap; }
+header h1 { font-size: 16px; margin: 0; font-weight: 650; }
+header .sub { color: var(--mute); }
+#controls { padding: 4px 16px 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+#controls button, #controls select, #controls input[type=number] {
+  font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 4px 9px; color: var(--ink); }
+#controls button:hover { border-color: #9aa5b1; }
+#controls button.on { background: #1f2933; color: #fff; border-color: #1f2933; }
+#controls .sep { width: 1px; height: 22px; background: var(--line); margin: 0 4px; }
+#controls input[type=number] { width: 76px; }
+#controls input[type=range] { width: 110px; }
+#controls label { color: var(--mute); display: inline-flex; gap: 4px; align-items: center; }
+#diffbtn { border-color: var(--chg) !important; color: #9a4a06 !important; }
+#chartwrap { padding: 0 16px 6px; }
+#chart { width: 100%; height: 84px; display: block; background: #fff; border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+#panels { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 0 16px 12px; min-height: 0; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.phead { padding: 8px 12px 6px; border-bottom: 1px solid var(--line); border-top: 4px solid var(--runA); }
+.panel.B .phead { border-top-color: var(--runB); }
+.phead .t { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+.phead .lab { font-weight: 650; font-size: 14px; }
+.phead .stp { color: var(--mute); }
+.phead .stp b { color: var(--ink); }
+.cnt { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 4px; color: var(--mute); }
+.cnt span b { color: var(--ink); font-variant-numeric: tabular-nums; }
+.cnt .d { color: var(--new); font-weight: 600; margin-left: 2px; }
+.gwrap { flex: 1; min-height: 260px; position: relative; }
+canvas.g { position: absolute; inset: 0; width: 100%; height: 100%; cursor: grab; touch-action: none; }
+canvas.g.drag { cursor: grabbing; }
+.pfoot { border-top: 1px solid var(--line); padding: 7px 12px 9px; height: 150px; overflow: auto; }
+.msg { padding: 5px 8px; background: #fdf6dc; border-left: 3px solid var(--msg); border-radius: 4px; margin-bottom: 6px; }
+.msg.none { background: #f1f3f5; border-left-color: #c3cbd3; color: var(--mute); }
+.ev { margin: 0; padding-left: 16px; }
+.ev li { margin: 2px 0; }
+.ev li.one::marker { color: var(--new); }
+.ev li.rev::marker { color: #7b3fe4; }
+.ev li.eot::marker, .ev li.rem::marker { color: var(--mute); }
+.ev li.null::marker { color: #d23b3b; }
+.done { color: var(--mute); font-style: italic; }
+.sel { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.sel table { border-collapse: collapse; }
+.sel td { padding: 1px 8px 1px 0; vertical-align: top; }
+#legend { padding: 0 16px 10px; color: var(--mute); display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
+#legend svg { vertical-align: middle; }
+#tip { position: fixed; pointer-events: none; background: #1f2933; color: #f5f7fa; padding: 6px 9px; border-radius: 6px;
+  font-size: 12px; max-width: 420px; display: none; z-index: 10; box-shadow: 0 4px 14px rgba(0,0,0,.18); }
+#tip .mono { font-size: 11.5px; }
+</style>
+</head>
+<body>
+<header>
+  <h1 id="title">PELCR, visore passo passo</h1>
+  <span class="sub" id="subtitle"></span>
+</header>
+
+<div id="controls">
+  <button id="b0" title="Inizio (Home)">|&#9664;</button>
+  <button id="bm10" title="10 passi indietro (Maiusc + &#8592;)">&#9664;10</button>
+  <button id="bm1" title="Un passo indietro (&#8592;)">&#9664;</button>
+  <button id="play" title="Avvia o ferma (spazio)">&#9654; avvia</button>
+  <button id="bp1" title="Un passo avanti (&#8594;)">&#9654;</button>
+  <button id="bp10" title="10 passi avanti (Maiusc + &#8594;)">10&#9654;</button>
+  <button id="bend" title="Fine (End)">&#9654;|</button>
+  <label>passo <input type="number" id="stepin" min="0" value="0"></label>
+  <label>velocità <select id="speed"><option value="1">1/s</option><option value="3">3/s</option><option value="8" selected>8/s</option><option value="20">20/s</option><option value="60">60/s</option></select></label>
+  <span class="sep"></span>
+  <button id="diffbtn" title="Prima differenza fra le due run (d)">prima differenza</button>
+  <label>evento <select id="evkind">
+    <option value="fire">fire</option><option value="firec">fire con nodo freddo</option>
+    <option value="one">ottimizzazione dell'uno</option><option value="null">prodotto nullo</option>
+    <option value="rev">ADDREV</option><option value="eot">EOT</option><option value="rem">nodo rimosso</option>
+  </select></label>
+  <label id="evrunl">in <select id="evrun"><option value="both">una delle due</option><option value="0">A</option><option value="1">B</option></select></label>
+  <button id="evprev" title="Evento precedente">&#9664;</button><button id="evnext" title="Evento successivo">&#9654;</button>
+  <span class="sep"></span>
+  <label id="alignl">allinea <select id="align"><option value="step">stesso passo</option><option value="comp">stesse composizioni</option></select></label>
+  <label>layout <select id="layout"><option value="L">a strati (combustione che sale)</option><option value="F">libero</option></select></label>
+  <label title="Dimensione dei nodi sullo schermo: con lo zoom resta questa, finché i nodi non si toccano; allontanandosi molto si rimpiccioliscono">nodi <input type="range" id="nsize" min="0.4" max="2.5" step="0.1" value="1"></label>
+  <button id="fit" title="Inquadra il passo (f)">inquadra</button>
+  <button id="follow" title="A ogni passo la vista, con lo stesso zoom, si sposta sul nodo che riceve il messaggio">segui il messaggio</button>
+  <button id="focus" title="Attenua tutto tranne quello che il passo tocca: il messaggio, il nodo che lo riceve con i suoi archi, gli archi e i nodi nuovi, cambiati o tolti, i messaggi nuovi in coda (r)">risalto del passo</button>
+  <button id="wlab" class="on" title="Pesi degli archi">pesi</button>
+  <button id="qlab" title="Pesi dei messaggi in coda">pesi in coda</button>
+  <button id="showq" class="on" title="Messaggi in coda">coda</button>
+</div>
+
+<div id="chartwrap"><svg id="chart"></svg></div>
+
+<div id="panels">
+  <div class="panel A" id="pA">
+    <div class="phead"><div class="t"><span class="lab"></span><span class="stp"></span></div><div class="cnt"></div></div>
+    <div class="gwrap"><canvas class="g"></canvas></div>
+    <div class="pfoot"></div>
+  </div>
+  <div class="panel B" id="pB">
+    <div class="phead"><div class="t"><span class="lab"></span><span class="stp"></span></div><div class="cnt"></div></div>
+    <div class="gwrap"><canvas class="g"></canvas></div>
+    <div class="pfoot"></div>
+  </div>
+</div>
+
+<div id="legend"></div>
+<div id="tip"></div>
+
+<script>
+const EMBEDDED = /*DATA*/null;
+
+// the data are embedded by build_viewer.py, or (published page) in data.json beside the page
+function boot(DATA) {
+'use strict';
+const LEFT = 1, RIGHT = 0;
+const HW = 17, HH = 7, PR = 4.6;            // node glyph at size 1, in screen pixels
+const COL = {
+  left: '#d23b3b', right: '#2f5fd0', edge: '#3d4651', cold: '#3f78b5', minus: '#a3adb8', queue: '#0b8fc4',
+  rev: '#7b3fe4', nw: '#18a058', chg: '#e2700e', del: '#d23b3b', msg: 'rgba(242,194,48,.55)',
+  hotFill: '#ffffff', coldFill: '#e3e8ee', coldBand: '#edf3fa', level: '#e6e9ee', levText: '#8794a2'
+};
+const SIDEW = s => (s === LEFT ? 'sinistro' : 'destro');
+const SIDE = s => (s === LEFT ? 'S' : 'D');
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
+const wshow = w => (w === '' ? '\u03b5' : w);   // the empty word (WeightToString without the flag one)
+
+if (!DATA) { document.body.innerHTML = '<p style="padding:20px">Nessun dato: il modello va riempito da build_viewer.py.</p>'; return; }
+
+const runs = DATA.runs;
+const NR = runs.length;
+const panels = [$('pA'), $('pB')];
+if (NR < 2) {
+  panels[1].style.display = 'none'; $('panels').style.gridTemplateColumns = '1fr';
+  for (const id of ['diffbtn', 'evrunl', 'alignl']) $(id).style.display = 'none';
+}
+
+// ---- data: tables, counters, events, keyframes and differences -------------------------------------
+const KINDS = ['fire', 'firec', 'one', 'null', 'rev', 'eot', 'rem'];
+function kindsOf(ev) {
+  const k = new Set();
+  for (const s of ev) {
+    if (/: fire, nuovo nodo freddo/.test(s)) { k.add('fire'); k.add('firec'); }
+    else if (/: fire, nuovo nodo/.test(s)) k.add('fire');
+    else if (/ottimizzazione dell'uno/.test(s)) k.add('one');
+    else if (/prodotto nullo/.test(s)) k.add('null');
+    else if (/ADDREV/.test(s)) k.add('rev');
+    else if (/^EOT/.test(s)) k.add('eot');
+    else if (/rimosso/.test(s)) k.add('rem');
+  }
+  return k;
+}
+function evClass(s) {
+  if (/: fire/.test(s)) return 'fire';
+  if (/ottimizzazione dell'uno/.test(s)) return 'one';
+  if (/ADDREV/.test(s)) return 'rev';
+  if (/prodotto nullo/.test(s)) return 'null';
+  if (/^EOT/.test(s)) return 'eot';
+  return 'rem';
+}
+for (const r of runs) {
+  r.len = r.M.length;
+  r.c = s => r.C.slice(5 * s, 5 * s + 5);
+  r.comp = s => r.C[5 * s];
+  r.kinds = r.EV.map(kindsOf);
+  r.w = i => r.W[i];
+  r.posF = r.pos || null; r.posL = r.posL || r.pos; r.pos = r.posL;
+  const xs = Object.values(r.posL).map(p => p[0]);
+  r.minX = Math.min(...xs); r.maxX = Math.max(...xs);
+  r.maxLev = r.lev ? Math.max(...Object.values(r.lev)) : 0;
+  r.cache = null;
+}
+if (!runs.some(r => r.posF)) { $('layout').querySelector('option[value=F]').disabled = true; }
+const maxLen = Math.max(...runs.map(r => r.len));
+
+$('title').textContent = DATA.title || 'PELCR, visore passo passo';
+document.title = DATA.title || document.title;
+$('subtitle').textContent = runs.map((r, i) => (NR > 1 ? 'AB'[i] + ': ' : '') + r.label + ' (' + (r.len - 1) + ' passi, '
+  + r.comp(r.len - 1) + ' composizioni)').join('   ') + (DATA.first != null ? '   prima differenza al passo ' + DATA.first : '');
+if (DATA.first == null) $('diffbtn').disabled = true; else $('diffbtn').textContent = 'prima differenza (' + DATA.first + ')';
+
+// the state at step s: nodes (id -> [id, freddo, eot S, eot D]), edges and messages in the queue (indices of
+// E and Q).  Rebuilt from the keyframe before s; the last difference applied gives what changed in s.
+function applyDiff(r, st, t, record) {
+  const d = r.D[t];
+  if (record) { st.added = new Set(d[0]); st.removed = d[1]; st.qAdded = new Set(d[2]); st.newNodes = new Set(); st.goneNodes = d[5]; }
+  for (const i of d[1]) st.e.delete(i);
+  for (const i of d[0]) st.e.add(i);
+  for (const i of d[3]) st.q.delete(i);
+  for (const i of d[2]) st.q.add(i);
+  for (const id of d[5]) st.n.delete(id);
+  for (const n of d[4]) { if (record && !st.n.has(n[0])) st.newNodes.add(n[0]); st.n.set(n[0], n); }
+  st.s = t;
+}
+function fromKey(r, k) {
+  const K = r.K[k];
+  return {s: K.s, e: new Set(K.e), q: new Set(K.q), n: new Map(K.n.map(n => [n[0], n])),
+          added: new Set(), removed: [], qAdded: new Set(), newNodes: new Set(), goneNodes: []};
+}
+function stateAt(r, s) {
+  let st = r.cache;
+  if (!st || st.s > s || s - st.s > r.KF) {
+    if (s === 0) { st = fromKey(r, 0); r.cache = st; return st; }
+    st = fromKey(r, Math.floor((s - 1) / r.KF));
+  }
+  if (st.s === s) { r.cache = st; return st; }
+  for (let t = st.s + 1; t <= s; t++) applyDiff(r, st, t, t === s);
+  r.cache = st;
+  return st;
+}
+
+// ---- view state ---------------------------------------------------------------------------------------
+let step = 0, playing = null, view = null;
+let follow = false, focusOn = false, showW = true, showQW = false, showQ = true, align = 'step', layout = 'L', userSize = 1;
+let selected = null;
+
+function stepOf(ri) {
+  const r = runs[ri];
+  if (align === 'comp' && ri > 0) {
+    const c = runs[0].comp(Math.min(step, runs[0].len - 1));
+    let lo = 0, hi = r.len - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (r.comp(mid) < c) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  return Math.min(step, r.len - 1);
+}
+
+// ---- screen geometry: positions follow the zoom, the glyphs and the strokes keep their size in pixels ----
+let SC = 1, G = 1;                          // pixels per world unit; size of the glyphs
+function gsize() {
+  // the nodes keep the chosen size until they would touch (spacing 66 world units, a glyph 52 px at size 1);
+  // zooming out further shrinks them with the drawing, for the overall view
+  return Math.min(userSize, SC * 66 / 56);
+}
+const toX = x => (x - view.x) * SC, toY = y => (y - view.y) * SC;
+function portS(r, id, side) {
+  const p = r.pos[id];
+  if (!p) return null;
+  return [toX(p[0]) + (side === LEFT ? -1 : 1) * (HW + PR) * G, toY(p[1])];
+}
+function curveS(r, s, ss, t, ts, off) {
+  const a0 = portS(r, s, ss), b0 = portS(r, t, ts);
+  if (!a0 || !b0) return null;
+  const ds = ss === LEFT ? -1 : 1, dt = ts === LEFT ? -1 : 1;
+  const a = [a0[0] + ds * PR * G, a0[1]], b = [b0[0] + dt * (PR + 0.8) * G, b0[1]];
+  const dist = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  let d = Math.max(18, Math.min(110, dist * 0.42)), lift = off;
+  if (s === t || dist < 26 * G) { d = 34 * Math.max(G, 0.5); lift = off - 30 * Math.max(G, 0.5); }
+  return [a, [a[0] + ds * d, a[1] + lift], [b[0] + dt * d, b[1] + lift], b];
+}
+const bez = (c, t) => {
+  const u = 1 - t;
+  return [u * u * u * c[0][0] + 3 * u * u * t * c[1][0] + 3 * u * t * t * c[2][0] + t * t * t * c[3][0],
+          u * u * u * c[0][1] + 3 * u * u * t * c[1][1] + 3 * u * t * t * c[2][1] + t * t * t * c[3][1]];
+};
+function visibleCurve(c, W, H) {
+  const m = 40;
+  const xs = c.map(p => p[0]), ys = c.map(p => p[1]);
+  return !(Math.max(...xs) < -m || Math.min(...xs) > W + m || Math.max(...ys) < -m || Math.min(...ys) > H + m);
+}
+
+// ---- drawing ---------------------------------------------------------------------------------------------
+function edgeStyle(e, isNew, isChg, cold) {
+  if (isNew && !isChg) return {c: COL.nw, w: 2.2, dash: null};
+  if (isChg) return {c: COL.chg, w: 2.2, dash: e[5] === 0 ? [3, 3] : null};
+  if (e[5] === 2) return {c: COL.rev, w: 1.5, dash: [6, 3]};
+  if (e[5] === 0) return {c: COL.minus, w: 1, dash: [2, 3]};
+  if (cold) return {c: COL.cold, w: 1.4, dash: null};      // arco freddo: sta in un nodo freddo
+  return {c: COL.edge, w: 1.3, dash: null};
+}
+function strokeCurve(ctx, c, col, w, dash, alpha) {
+  ctx.globalAlpha = alpha == null ? 1 : alpha;
+  ctx.strokeStyle = col; ctx.lineWidth = w; ctx.setLineDash(dash || []);
+  ctx.beginPath(); ctx.moveTo(c[0][0], c[0][1]);
+  ctx.bezierCurveTo(c[1][0], c[1][1], c[2][0], c[2][1], c[3][0], c[3][1]); ctx.stroke();
+  ctx.setLineDash([]); ctx.globalAlpha = 1;
+}
+function arrow(ctx, c, col, bar, alpha) {
+  const b = c[3], p = c[2];
+  let dx = b[0] - p[0], dy = b[1] - p[1];
+  const L = Math.hypot(dx, dy) || 1; dx /= L; dy /= L;
+  const s = 7 * Math.min(1, Math.max(G, 0.45));
+  ctx.globalAlpha = alpha == null ? 1 : alpha;
+  ctx.fillStyle = col;
+  ctx.beginPath();
+  ctx.moveTo(b[0], b[1]);
+  ctx.lineTo(b[0] - dx * s - dy * s * 0.42, b[1] - dy * s + dx * s * 0.42);
+  ctx.lineTo(b[0] - dx * s + dy * s * 0.42, b[1] - dy * s - dx * s * 0.42);
+  ctx.closePath(); ctx.fill();
+  if (bar) { ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.beginPath();
+    ctx.moveTo(b[0] + dx * 2 - dy * s * 0.6, b[1] + dy * 2 + dx * s * 0.6); ctx.lineTo(b[0] + dx * 2 + dy * s * 0.6, b[1] + dy * 2 - dx * s * 0.6); ctx.stroke(); }
+  ctx.globalAlpha = 1;
+}
+function label(ctx, x, y, txt, col, px, mono) {
+  ctx.font = `${px}px ${mono ? 'ui-monospace, SFMono-Regular, Menlo, Consolas, monospace' : '-apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif'}`;
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(255,255,255,.92)'; ctx.lineJoin = 'round';
+  ctx.strokeText(txt, x, y); ctx.fillStyle = col; ctx.fillText(txt, x, y);
+}
+function rrect(ctx, x, y, w, h, rad) {
+  ctx.beginPath(); ctx.moveTo(x + rad, y); ctx.arcTo(x + w, y, x + w, y + h, rad); ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad); ctx.arcTo(x, y, x + w, y, rad); ctx.closePath();
+}
+
+function render() {
+  for (let ri = 0; ri < NR; ri++) { drawGraph(ri); drawInfo(ri); }
+  drawChartCursor();
+  $('stepin').value = step;
+}
+let rafPending = false;
+function redraw() {                       // after zoom and pan: the graphs only
+  if (rafPending) return;
+  rafPending = true;
+  requestAnimationFrame(() => { rafPending = false; for (let ri = 0; ri < NR; ri++) drawGraph(ri); });
+}
+
+function drawGraph(ri) {
+  const P = panels[ri], r = runs[ri], s = stepOf(ri), st = stateAt(r, s);
+  const cv = P.querySelector('canvas.g'), dpr = window.devicePixelRatio || 1;
+  const W = cv.clientWidth, H = cv.clientHeight;
+  if (!W || !H) return;
+  if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  if (!view) fitStep();
+  SC = W / view.w; G = gsize();
+  const ctx = cv.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  const hitN = [], hitC = [];
+  P.hitN = hitN; P.hitC = hitC;
+  let sel = selected;
+  if (sel != null && !st.n.has(sel) && !(st.goneNodes || []).includes(sel)) sel = null;
+  const neigh = new Set();
+  if (sel != null) {
+    for (const i of st.e) { const e = r.E[i]; if (e[0] === sel) neigh.add(e[2]); if (e[2] === sel) neigh.add(e[0]); }
+    for (const i of st.q) { const q = r.Q[i]; if (q[1] === sel) neigh.add(q[4]); if (q[4] === sel) neigh.add(q[1]); }
+  }
+  // risalto del passo: what the step touches stays bright, the rest is dimmed (a selected node wins)
+  let foc = null, tgt = null;
+  const m0 = r.M[s] >= 0 ? r.Q[r.M[s]] : null;
+  if (focusOn && sel == null) {
+    foc = new Set();
+    if (m0) { tgt = m0[0] === 3 ? m0[1] : m0[4]; foc.add(m0[1]); foc.add(m0[4]); }
+    const addE = i => { const e = r.E[i]; foc.add(e[0]); foc.add(e[2]); };
+    for (const i of st.added) addE(i);
+    for (const i of st.removed) addE(i);
+    for (const i of st.qAdded) { const q = r.Q[i]; foc.add(q[1]); foc.add(q[4]); }
+    for (const id of st.newNodes) foc.add(id);
+    for (const id of st.goneNodes || []) foc.add(id);
+    if (tgt != null) for (const i of st.e) { const e = r.E[i]; if (e[0] === tgt) foc.add(e[2]); if (e[2] === tgt) foc.add(e[0]); }
+  }
+  const dimmed = (a, b) => sel != null ? !(a === sel || b === sel)
+    : foc ? !(a === tgt || b === tgt || (foc.has(a) && foc.has(b))) : false;
+  const groups = new Map();
+  const offOf = (a, as, b, bs) => {
+    const k = a + ':' + as + '>' + b + ':' + bs;
+    const n = groups.get(k) || 0; groups.set(k, n + 1);
+    return n === 0 ? 0 : (n % 2 ? 1 : -1) * Math.ceil(n / 2) * 9;
+  };
+
+  // layered layout: the band of the cold graph on the left and the rows of the levels
+  if (layout === 'L' && r.lev) {
+    const x0 = toX(0);
+    if (x0 > 0) { ctx.fillStyle = COL.coldBand; ctx.fillRect(0, 0, Math.min(x0, W), H); }
+    ctx.strokeStyle = COL.level; ctx.lineWidth = 1;
+    const step = Math.max(1, Math.ceil(14 / (r.DY * SC)));      // rows too close: one line every few
+    for (let k = 0; k <= r.maxLev; k += step) {
+      const y = toY(-k * r.DY);
+      if (y < -10 || y > H + 10) continue;
+      ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      if (x0 > -20 && x0 < W + 20) label(ctx, x0, y, String(k), COL.levText, 13, false);
+    }
+    const y0 = toY(0) + 30;
+    if (y0 < H && y0 > 0 && x0 > -150 && x0 < W + 150) {
+      ctx.textBaseline = 'middle'; ctx.font = '13px -apple-system, Helvetica, Arial, sans-serif';
+      const tw = ctx.measureText('\u2190 grafo freddo').width;
+      if (x0 - 12 - tw > 4) { ctx.fillStyle = COL.cold; ctx.textAlign = 'right'; ctx.fillText('\u2190 grafo freddo', x0 - 12, y0); }
+      ctx.fillStyle = '#9a4a06'; ctx.textAlign = 'left'; ctx.fillText('grafo caldo \u2192', x0 + 12, y0);
+    }
+  }
+  // the message of the step (under everything)
+  const m = r.M[s] >= 0 ? r.Q[r.M[s]] : null;
+  if (m) {
+    if (m[0] === 3) {
+      const p = portS(r, m[1], m[2]);
+      if (p) { ctx.fillStyle = COL.msg; ctx.beginPath(); ctx.arc(p[0], p[1], 11 * Math.max(G, 0.6), 0, 7); ctx.fill(); }
+    } else {
+      const c = curveS(r, m[1], m[2], m[4], m[5], 0);
+      if (c) { ctx.lineCap = 'round'; strokeCurve(ctx, c, COL.msg, 7, null); ctx.lineCap = 'butt'; }
+    }
+  }
+  // changed edges: an edge removed and one added between the same ports
+  const base = i => { const e = r.E[i]; return e[0] + ':' + e[1] + '<' + e[2] + ':' + e[3]; };
+  const remByBase = new Map();
+  for (const i of st.removed) { const b = base(i); if (!remByBase.has(b)) remByBase.set(b, []); remByBase.get(b).push(i); }
+  const changed = new Set();
+  for (const i of st.added) { const l = remByBase.get(base(i)); if (l && l.length) { changed.add(i); l.shift(); } }
+  const gone = [].concat(...remByBase.values());
+  for (const i of gone) {
+    const e = r.E[i], c = curveS(r, e[2], e[3], e[0], e[1], offOf(e[2], e[3], e[0], e[1]));
+    if (!c || !visibleCurve(c, W, H)) continue;
+    strokeCurve(ctx, c, COL.del, 1.6, [4, 3], 0.55); arrow(ctx, c, COL.del, false, 0.55);
+    hitC.push(['g', i, c]);
+  }
+  // the edges of the graph
+  const labels = [];
+  for (const i of st.e) {
+    const e = r.E[i];
+    const c = curveS(r, e[2], e[3], e[0], e[1], offOf(e[2], e[3], e[0], e[1]));
+    if (!c || !visibleCurve(c, W, H)) continue;
+    const tn = st.n.get(e[0]);
+    const y = edgeStyle(e, st.added.has(i), changed.has(i), tn && tn[1]);
+    const dim = dimmed(e[2], e[0]) && !st.added.has(i), al = dim ? 0.15 : 1;
+    const wd = sel != null && !dim ? y.w + 1 : y.w;
+    strokeCurve(ctx, c, y.c, wd, y.dash, al); arrow(ctx, c, y.c, false, al);
+    if (e[6]) { ctx.globalAlpha = al; ctx.strokeStyle = COL.rev; ctx.lineWidth = 1.3; ctx.beginPath();
+      const p = portS(r, e[0], e[1]); ctx.arc(p[0], p[1], (PR + 3) * Math.max(G, 0.5), 0, 7); ctx.stroke(); ctx.globalAlpha = 1; }
+    hitC.push(['e', i, c]);
+    if (showW && !dim && G >= 0.55) labels.push([bez(c, 0.5), wshow(r.w(e[4])), e[5] === 2 ? COL.rev : '#2b333c']);
+  }
+  // the queue
+  const pendingEot = new Map();
+  if (showQ) for (const i of st.q) {
+    const q = r.Q[i];
+    if (q[0] === 3) { const k = q[1] + ':' + q[2]; pendingEot.set(k, (pendingEot.get(k) || 0) + 1); continue; }
+    const c = curveS(r, q[1], q[2], q[4], q[5], offOf(q[1], q[2], q[4], q[5]) + 4);
+    if (!c || !visibleCurve(c, W, H)) continue;
+    const isNew = st.qAdded.has(i), col = q[0] === 13 ? COL.rev : COL.queue;
+    const al = (dimmed(q[1], q[4]) && !(foc && isNew) ? 0.15 : 1) * (isNew ? 1 : 0.75);
+    strokeCurve(ctx, c, col, isNew ? 1.9 : 1.1, q[8] ? [1.5, 3] : [5, 4], al); arrow(ctx, c, col, q[0] === 14, al);
+    hitC.push(['q', i, c]);
+    if (showQW && !dimmed(q[1], q[4]) && G >= 0.55) labels.push([bez(c, 0.5), wshow(r.w(q[7])), q[0] === 13 ? COL.rev : COL.queue]);
+  }
+  for (const [p, t, col] of labels) label(ctx, p[0], p[1] - 4, t, col, 9.5, true);
+
+  // the nodes: alive, referenced but not yet created (ghost), removed in this step (gone)
+  const drawn = new Set();
+  const nodeDraw = (id, kind, n) => {
+    const p = r.pos[id];
+    if (!p) return;
+    drawn.add(id);
+    const x = toX(p[0]), y = toY(p[1]);
+    const hw = HW * G, hh = HH * G, pr = PR * G;
+    if (x < -hw - 30 || x > W + hw + 30 || y < -30 || y > H + 30) return;
+    const cold = n && n[1];
+    const dim = sel != null ? (sel !== id && !neigh.has(id)) : foc ? !foc.has(id) : false;
+    ctx.globalAlpha = dim ? 0.18 : 1;
+    if (sel === id) { ctx.strokeStyle = COL.msg.replace('.55', '1'); ctx.lineWidth = 3; rrect(ctx, x - hw - 12, y - hh - 7, 2 * hw + 24, 2 * hh + 14, 9); ctx.stroke(); }
+    if (kind === 'new') { ctx.strokeStyle = COL.nw; ctx.lineWidth = 2; rrect(ctx, x - hw - 4, y - hh - 4, 2 * hw + 8, 2 * hh + 8, 7); ctx.stroke(); }
+    rrect(ctx, x - hw, y - hh, 2 * hw, 2 * hh, Math.min(5 * G, hh));
+    if (kind === 'ghost') { ctx.setLineDash([2, 2]); ctx.strokeStyle = '#9aa5b1'; ctx.lineWidth = 1.2; ctx.stroke(); ctx.setLineDash([]); }
+    else if (kind === 'gone') { ctx.setLineDash([3, 2]); ctx.strokeStyle = COL.del; ctx.lineWidth = 1.2; ctx.globalAlpha *= 0.6; ctx.stroke(); ctx.setLineDash([]); }
+    else { ctx.fillStyle = cold ? COL.coldFill : COL.hotFill; ctx.fill(); ctx.strokeStyle = cold ? '#8794a2' : '#3d4651'; ctx.lineWidth = 1.2; ctx.stroke(); }
+    if (kind !== 'ghost' && kind !== 'gone') {
+      for (const side of [LEFT, RIGHT]) {
+        const px = x + (side === LEFT ? -1 : 1) * (hw + pr);
+        const closed = side === LEFT ? n[2] : n[3];
+        const col = side === LEFT ? COL.left : COL.right;
+        ctx.beginPath(); ctx.arc(px, y, Math.max(pr, 1.2), 0, 7);
+        ctx.fillStyle = closed ? col : '#fff'; ctx.fill(); ctx.strokeStyle = col; ctx.lineWidth = 1.3; ctx.stroke();
+        if (pendingEot.get(id + ':' + side)) { ctx.setLineDash([2, 2]); ctx.lineWidth = 1.2; ctx.beginPath(); ctx.arc(px, y, pr + 3.5 * Math.max(G, 0.5), 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+      }
+    }
+    if (9.5 * G >= 5) {
+      ctx.font = `${cold ? 'italic ' : ''}${(9.5 * G).toFixed(1)}px -apple-system, Helvetica, Arial, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillStyle = cold ? '#7d8996' : '#4a5563';
+      ctx.fillText('n' + id, x, y + 0.5);
+    }
+    ctx.globalAlpha = 1;
+    hitN.push([id, x, y, hw + 2 * pr, hh + 2, kind]);
+  };
+  for (const [id, n] of st.n) nodeDraw(id, st.newNodes.has(id) && s > 0 ? 'new' : 'live', n);
+  for (const id of st.goneNodes || []) if (!st.n.has(id)) nodeDraw(id, 'gone', null);
+  const refs = new Set();
+  for (const i of st.e) { const e = r.E[i]; refs.add(e[0]); refs.add(e[2]); }
+  for (const i of st.q) { const q = r.Q[i]; refs.add(q[1]); refs.add(q[4]); }
+  for (const id of refs) if (!drawn.has(id) && id > 0) nodeDraw(id, 'ghost', null);
+}
+
+function drawInfo(ri) {
+  const P = panels[ri], r = runs[ri], s = stepOf(ri), st = stateAt(r, s);
+  const done = s === r.len - 1 && step >= r.len - 1;
+  P.querySelector('.lab').textContent = (NR > 1 ? 'AB'[ri] + '  ' : '') + r.label;
+  P.querySelector('.stp').innerHTML = `passo <b>${s}</b> / ${r.len - 1}` + (done ? ' <span class="done">(finita)</span>' : '');
+  const c = r.c(s), pc = s > 0 ? r.c(s - 1) : [0, 0, 0, 0, 0];
+  const names = ['composizioni', 'fire', "ott. dell'uno", 'ADDREV inviati', 'pesi cambiati da ADDREV'];
+  let hot = 0, cold = 0; for (const n of st.n.values()) n[1] ? cold++ : hot++;
+  let plus = 0; for (const i of st.e) if (r.E[i][5] === 1) plus++;
+  P.querySelector('.cnt').innerHTML = names.map((nm, k) => `<span>${nm} <b>${c[k]}</b>${c[k] > pc[k] ? `<span class="d">+${c[k] - pc[k]}</span>` : ''}</span>`).join('')
+    + `<span>nodi <b>${hot}</b> caldi, <b>${cold}</b> freddi</span><span>archi <b>${st.e.size}</b> (${plus} attivi)</span><span>coda <b>${st.q.size}</b></span>`;
+  const f = [];
+  if (r.M[s] >= 0) f.push(`<div class="msg">${describeMsg(r, r.Q[r.M[s]], true)}</div>`);
+  else f.push(`<div class="msg none">passo 0: il grafo iniziale è ancora tutto in coda</div>`);
+  const ev = r.EV[s];
+  if (ev.length) f.push('<ul class="ev">' + ev.map(x => `<li class="${evClass(x)}">${esc(x)}</li>`).join('') + '</ul>');
+  else if (r.M[s] >= 0) f.push('<div class="done">nessuna composizione</div>');
+  if (selected != null) f.push(selInfo(r, st, selected));
+  P.querySelector('.pfoot').innerHTML = f.join('');
+}
+
+function describeMsg(r, m, bold) {
+  const b = x => bold ? `<b>${x}</b>` : x;
+  const w = `<span class="mono">${esc(wshow(r.w(m[7])))}</span>`;
+  const cs = m[3] === 0 ? ', freddo' : '';   // sto of PELCR: IN = 1 hot, OUT = 0 cold
+  if (m[0] === 3) return `${b('EOT')}: chiude il lato ${SIDEW(m[2])} di n${m[1]}`;
+  if (m[0] === 13) return `${b('ADDREV')}: (${w}, ADDREV) da n${m[1]} (lato ${SIDEW(m[2])}) a n${m[4]}, lato ${SIDEW(m[5])}`;
+  const t = m[0] === 14 ? 'EOTADD' : 'ADD';
+  return `${b(t)}: arco da n${m[1]} (lato ${SIDEW(m[2])}${cs}) a n${m[4]} (lato ${SIDEW(m[5])}${m[6] === 0 ? ', freddo' : ''}), peso ${w}` + (m[0] === 14 ? ', con l\'EOT del lato' : '') + (m[8] ? ' [buffer locale]' : '');
+}
+function selInfo(r, st, id) {
+  const n = st.n.get(id);
+  const es = [...st.e].map(i => r.E[i]);
+  const rows = [];
+  for (const side of [LEFT, RIGHT]) {
+    const l = es.filter(e => e[0] === id && e[1] === side);
+    rows.push(`<tr><td>lato ${SIDEW(side)}${n ? ((side === LEFT ? n[2] : n[3]) ? ', chiuso' : ', aperto') : ''}</td><td class="mono">${l.length ? l.map(e => `n${e[2]}.${SIDE(e[3])} ${esc(wshow(r.w(e[4])))}${e[5] === 0 ? ' (scaricato)' : e[5] === 2 ? ' (ADDREV)' : ''}${e[6] ? ' [revkeep]' : ''}`).join('<br>') : '—'}</td></tr>`);
+  }
+  const outE = es.filter(e => e[2] === id);
+  rows.push(`<tr><td>archi uscenti</td><td class="mono">${outE.length ? outE.map(e => `${SIDE(e[3])} → n${e[0]}.${SIDE(e[1])} ${esc(wshow(r.w(e[4])))}`).join('<br>') : '—'}</td></tr>`);
+  const st0 = n ? (n[1] ? 'freddo' : 'caldo') : (r.pos[id] ? 'non presente in questo passo' : 'mai esistito in questa run');
+  const lv = r.lev && r.lev[id] != null ? `, livello ${r.lev[id]}` : '';
+  return `<div class="sel"><b>n${id}</b> (${st0}${lv})<table>${rows.join('')}</table></div>`;
+}
+
+// ---- shared zoom and pan ------------------------------------------------------------------------------------
+function fitAspect(b) {
+  const cv = panels[0].querySelector('canvas.g');
+  const W = cv.clientWidth || 600, H = cv.clientHeight || 400, a = W / H;
+  if (b.w / b.h > a) { const h = b.w / a; b.y -= (h - b.h) / 2; b.h = h; }
+  else { const w = b.h * a; b.x -= (w - b.w) / 2; b.w = w; }
+  return b;
+}
+function fitStep() {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  const add = (r, id) => { const p = r.pos[id]; if (!p) return; x0 = Math.min(x0, p[0]); y0 = Math.min(y0, p[1]); x1 = Math.max(x1, p[0]); y1 = Math.max(y1, p[1]); };
+  for (let ri = 0; ri < NR; ri++) {
+    const r = runs[ri], st = stateAt(r, stepOf(ri));
+    for (const id of st.n.keys()) add(r, id);
+    for (const i of st.e) { add(r, r.E[i][0]); add(r, r.E[i][2]); }
+    for (const i of st.q) { add(r, r.Q[i][1]); add(r, r.Q[i][4]); }
+  }
+  if (x0 === Infinity) { view = fitAspect({x: -200, y: -150, w: 400, h: 300}); return; }
+  const m = 70;
+  view = fitAspect({x: x0 - m, y: y0 - m, w: Math.max(x1 - x0 + 2 * m, 200), h: Math.max(y1 - y0 + 2 * m, 150)});
+}
+function centerOnMessage() {
+  for (let ri = 0; ri < NR; ri++) {
+    const r = runs[ri], s = stepOf(ri);
+    if (r.M[s] < 0) continue;
+    const m = r.Q[r.M[s]], id = m[0] === 3 ? m[1] : m[4], p = r.pos[id];
+    if (!p) continue;
+    view.x = p[0] - view.w / 2; view.y = p[1] - view.h / 2;
+    return;
+  }
+}
+function pick(ri, mx, my) {
+  const P = panels[ri];
+  if (!P.hitN) return null;
+  for (let k = P.hitN.length - 1; k >= 0; k--) {
+    const [id, x, y, hw, hh, kind] = P.hitN[k];
+    if (Math.abs(mx - x) <= hw && Math.abs(my - y) <= hh) return {k: 'n', id, kind};
+  }
+  let best = null, bd = 6;
+  for (const [k, i, c] of P.hitC) {
+    for (let t = 0; t <= 1.0001; t += 1 / 16) {
+      const p = bez(c, t), d = Math.hypot(p[0] - mx, p[1] - my);
+      if (d < bd) { bd = d; best = {k, i}; }
+    }
+  }
+  return best;
+}
+for (let ri = 0; ri < NR; ri++) {
+  const cv = panels[ri].querySelector('canvas.g');
+  new ResizeObserver(() => redraw()).observe(cv);
+  cv.addEventListener('wheel', ev => {
+    ev.preventDefault();
+    const rc = cv.getBoundingClientRect();
+    const fx = (ev.clientX - rc.left) / rc.width, fy = (ev.clientY - rc.top) / rc.height;
+    const k = Math.exp(ev.deltaY * 0.0015);
+    const px = view.x + fx * view.w, py = view.y + fy * view.h;
+    view.w *= k; view.h *= k; view.x = px - fx * view.w; view.y = py - fy * view.h;
+    redraw();
+  }, {passive: false});
+  let drag = null;
+  cv.addEventListener('pointerdown', ev => {
+    const rc = cv.getBoundingClientRect();
+    drag = {x: ev.clientX, y: ev.clientY, v: Object.assign({}, view), moved: false, hit: pick(ri, ev.clientX - rc.left, ev.clientY - rc.top)};
+    cv.setPointerCapture(ev.pointerId); cv.classList.add('drag');
+  });
+  cv.addEventListener('pointermove', ev => {
+    if (!drag) { hover(ri, cv, ev); return; }
+    const rc = cv.getBoundingClientRect();
+    if (Math.abs(ev.clientX - drag.x) + Math.abs(ev.clientY - drag.y) > 3) drag.moved = true;
+    view.x = drag.v.x - (ev.clientX - drag.x) * view.w / rc.width;
+    view.y = drag.v.y - (ev.clientY - drag.y) * view.h / rc.height;
+    $('tip').style.display = 'none';
+    redraw();
+  });
+  cv.addEventListener('pointerup', () => {
+    cv.classList.remove('drag');
+    if (drag && !drag.moved) {
+      const h = drag.hit;
+      selected = h && h.k === 'n' ? (selected === h.id ? null : h.id) : null;
+      render();
+    }
+    drag = null;
+  });
+  cv.addEventListener('pointerleave', () => { $('tip').style.display = 'none'; });
+}
+function hover(ri, cv, ev) {
+  const rc = cv.getBoundingClientRect(), tip = $('tip');
+  const h = pick(ri, ev.clientX - rc.left, ev.clientY - rc.top);
+  if (!h) { tip.style.display = 'none'; return; }
+  const r = runs[ri], st = stateAt(r, stepOf(ri));
+  let html = '';
+  if (h.k === 'n') {
+    const id = h.id, n = st.n.get(id);
+    html = `<b>n${id}</b> ` + (h.kind === 'ghost' ? '(non ancora creato: lo crea il primo messaggio che arriva)' : h.kind === 'gone' ? '(rimosso in questo passo)'
+      : `${n[1] ? 'freddo' : 'caldo'}, lato sinistro ${n[2] ? 'chiuso' : 'aperto'}, lato destro ${n[3] ? 'chiuso' : 'aperto'}`);
+    let inL = 0, inR = 0, out = 0;
+    for (const i of st.e) { const e = r.E[i]; if (e[0] === id) (e[1] === LEFT ? inL++ : inR++); if (e[2] === id) out++; }
+    html += (r.lev && r.lev[id] != null ? `, livello ${r.lev[id]}` : '') + `<br>archi: ${inL} sul lato sinistro, ${inR} sul destro, ${out} uscenti<br><span style="opacity:.7">clic per evidenziarlo nei due pannelli</span>`;
+  } else if (h.k === 'e' || h.k === 'g') {
+    const e = r.E[h.i];
+    html = (h.k === 'g' ? '<b>arco tolto in questo passo</b><br>' : '') +
+      `arco da n${e[2]} (lato ${SIDEW(e[3])}) a n${e[0]} (lato ${SIDEW(e[1])})<br>peso <span class="mono">${esc(wshow(r.w(e[4])))}</span><br>` +
+      (e[5] === 1 ? 'PLUS (attivo)' : e[5] === 0 ? 'MINUS (scaricato)' : 'ADDREV tenuto dal nodo (REVSIGN)') + (e[6] ? ', revkeep: aspetta il suo ADDREV' : '');
+  } else {
+    html = 'in coda: ' + describeMsg(r, r.Q[h.i], true);
+  }
+  tip.innerHTML = html; tip.style.display = 'block';
+  tip.style.left = Math.min(ev.clientX + 14, window.innerWidth - tip.offsetWidth - 8) + 'px';
+  tip.style.top = Math.min(ev.clientY + 14, window.innerHeight - tip.offsetHeight - 8) + 'px';
+}
+
+// ---- the chart of the compositions --------------------------------------------------------------------------
+const chart = $('chart');
+let chartGeom = null;
+function drawChart() {
+  const W = chart.clientWidth, H = chart.clientHeight, padL = 44, padR = 10, top1 = 7, bot1 = NR > 1 ? H - 34 : H - 14, top2 = H - 28, bot2 = H - 6;
+  const maxC = Math.max(...runs.map(r => r.comp(r.len - 1)), 1);
+  const X = s => padL + (W - padL - padR) * s / Math.max(maxLen - 1, 1);
+  const Y = c => top1 + (bot1 - top1) * (1 - c / maxC);
+  chartGeom = {X, padL, padR, W};
+  const stride = Math.max(1, Math.floor(maxLen / 2000));
+  const parts = [`<line x1="${padL}" x2="${W - padR}" y1="${Y(0)}" y2="${Y(0)}" stroke="#d8dde3"/>`,
+    `<text x="${padL - 6}" y="${Y(maxC) + 8}" text-anchor="end" font-size="10" fill="#66727f">${maxC}</text>`,
+    `<text x="${padL - 6}" y="${Y(0) + 3}" text-anchor="end" font-size="10" fill="#66727f">0</text>`,
+    `<text x="${padL + 6}" y="${top1 + 10}" font-size="10" fill="#66727f">composizioni a ogni passo` + (NR > 1 ? ` (<tspan fill="var(--runA)">A</tspan>, <tspan fill="var(--runB)">B</tspan>)` : '') + `</text>`];
+  if (DATA.first != null) parts.push(`<line x1="${X(DATA.first)}" x2="${X(DATA.first)}" y1="${top1}" y2="${bot2}" stroke="var(--chg)" stroke-dasharray="3 3"/>`);
+  runs.forEach((r, ri) => {
+    const pts = [];
+    for (let s = 0; s < r.len; s += stride) pts.push(`${X(s).toFixed(1)},${Y(r.comp(s)).toFixed(1)}`);
+    pts.push(`${X(r.len - 1).toFixed(1)},${Y(r.comp(r.len - 1)).toFixed(1)}`);
+    parts.push(`<polyline points="${pts.join(' ')}" fill="none" stroke="${ri ? 'var(--runB)' : 'var(--runA)'}" stroke-width="1.6"/>`);
+  });
+  if (NR > 1) {
+    const a = runs[0], b = runs[1], D = [];
+    for (let s = 0; s < maxLen; s += stride) D.push([s, a.comp(Math.min(s, a.len - 1)) - b.comp(Math.min(s, b.len - 1))]);
+    const M = Math.max(1, ...D.map(d => Math.abs(d[1])));
+    const mid = (top2 + bot2) / 2, Y2 = d => mid - (bot2 - top2) / 2 * d / M;
+    parts.push(`<line x1="${padL}" x2="${W - padR}" y1="${mid}" y2="${mid}" stroke="#d8dde3"/>`);
+    parts.push(`<text x="${padL - 6}" y="${mid + 3}" text-anchor="end" font-size="10" fill="#66727f">A−B</text>`);
+    parts.push(`<polygon points="${X(0)},${mid} ${D.map(([s, d]) => `${X(s).toFixed(1)},${Y2(d).toFixed(1)}`).join(' ')} ${X(maxLen - 1)},${mid}" fill="#e2700e" opacity=".6"/>`);
+    parts.push(`<text x="${W - padR - 4}" y="${top2 + 8}" text-anchor="end" font-size="10" fill="#66727f">differenza A − B allo stesso passo (max ${M})</text>`);
+  }
+  parts.push(`<line id="cur" y1="${top1 - 3}" y2="${bot2 + 3}" stroke="#1f2933" stroke-width="1.5"/>`);
+  chart.innerHTML = parts.join('');
+  drawChartCursor();
+}
+function drawChartCursor() {
+  const c = chart.querySelector('#cur');
+  if (c && chartGeom) { const x = chartGeom.X(step); c.setAttribute('x1', x); c.setAttribute('x2', x); }
+}
+function chartStep(ev) {
+  const rc = chart.getBoundingClientRect();
+  const f = (ev.clientX - rc.left - chartGeom.padL) / (rc.width - chartGeom.padL - chartGeom.padR);
+  go(Math.round(f * (maxLen - 1)));
+}
+let chartDrag = false;
+chart.addEventListener('pointerdown', ev => { chartDrag = true; chart.setPointerCapture(ev.pointerId); chartStep(ev); });
+chart.addEventListener('pointermove', ev => { if (chartDrag) chartStep(ev); });
+chart.addEventListener('pointerup', () => { chartDrag = false; });
+
+// ---- navigation ----------------------------------------------------------------------------------------------
+function go(s) {
+  step = Math.max(0, Math.min(maxLen - 1, s));
+  if (follow) centerOnMessage();
+  render();
+}
+function stopPlay() { if (playing) { clearInterval(playing); playing = null; $('play').innerHTML = '&#9654; avvia'; } }
+function togglePlay() {
+  if (playing) { stopPlay(); return; }
+  if (step >= maxLen - 1) step = 0;
+  $('play').innerHTML = '&#10074;&#10074; ferma';
+  playing = setInterval(() => { if (step >= maxLen - 1) { stopPlay(); return; } go(step + 1); }, 1000 / +$('speed').value);
+}
+function findEvent(dir) {
+  const kind = $('evkind').value, which = NR > 1 ? $('evrun').value : '0';
+  for (let s = step + dir; s >= 0 && s < maxLen; s += dir) {
+    for (let ri = 0; ri < NR; ri++) {
+      if (which !== 'both' && +which !== ri) continue;
+      const r = runs[ri];
+      if (s < r.len && r.kinds[s].has(kind)) { go(s); return; }
+    }
+  }
+}
+$('b0').onclick = () => go(0);
+$('bm10').onclick = () => go(step - 10);
+$('bm1').onclick = () => go(step - 1);
+$('bp1').onclick = () => go(step + 1);
+$('bp10').onclick = () => go(step + 10);
+$('bend').onclick = () => go(maxLen - 1);
+$('play').onclick = togglePlay;
+$('speed').onchange = () => { if (playing) { stopPlay(); togglePlay(); } };
+$('stepin').max = maxLen - 1;
+$('stepin').onchange = () => go(+$('stepin').value || 0);
+$('diffbtn').onclick = () => { if (DATA.first != null) go(DATA.first); };
+$('evprev').onclick = () => findEvent(-1);
+$('evnext').onclick = () => findEvent(1);
+$('align').onchange = () => { align = $('align').value; render(); };
+$('layout').onchange = () => { layout = $('layout').value; for (const r of runs) r.pos = layout === 'L' ? r.posL : (r.posF || r.posL); fitStep(); render(); };
+$('nsize').oninput = () => { userSize = +$('nsize').value; redraw(); };
+$('fit').onclick = () => { fitStep(); redraw(); };
+const toggle = (id, get, set) => { $(id).onclick = () => { set(!get()); $(id).classList.toggle('on', get()); render(); }; };
+toggle('follow', () => follow, v => { follow = v; if (v) centerOnMessage(); });
+toggle('focus', () => focusOn, v => { focusOn = v; });
+toggle('wlab', () => showW, v => { showW = v; });
+toggle('qlab', () => showQW, v => { showQW = v; });
+toggle('showq', () => showQ, v => { showQ = v; });
+document.addEventListener('keydown', ev => {
+  if (ev.target.tagName === 'INPUT' || ev.target.tagName === 'SELECT') return;
+  if (ev.key === 'ArrowRight') { go(step + (ev.shiftKey ? 10 : 1)); ev.preventDefault(); }
+  else if (ev.key === 'ArrowLeft') { go(step - (ev.shiftKey ? 10 : 1)); ev.preventDefault(); }
+  else if (ev.key === 'Home') go(0);
+  else if (ev.key === 'End') go(maxLen - 1);
+  else if (ev.key === ' ') { togglePlay(); ev.preventDefault(); }
+  else if (ev.key === 'd' && DATA.first != null) go(DATA.first);
+  else if (ev.key === 'f') { fitStep(); redraw(); }
+  else if (ev.key === '+' || ev.key === '=') { userSize = Math.min(2.5, userSize + 0.1); $('nsize').value = userSize; redraw(); }
+  else if (ev.key === '-') { userSize = Math.max(0.4, userSize - 0.1); $('nsize').value = userSize; redraw(); }
+  else if (ev.key === 'Escape') { selected = null; render(); }
+  else if (ev.key === 'r') $('focus').click();
+});
+window.addEventListener('resize', () => { drawChart(); if (view) { view = fitAspect(view); redraw(); } });
+
+// ---- legend ----------------------------------------------------------------------------------------------------
+const lg = (svg, txt) => `<span><svg width="44" height="16">${svg}</svg> ${txt}</span>`;
+const ah = (x, col) => `<path d="M${x - 6},4.5 L${x},8 L${x - 6},11.5 z" fill="${col}"/>`;
+$('legend').innerHTML = [
+  lg('<rect x="9" y="4" width="26" height="9" rx="4" fill="#fff" stroke="#3d4651"/><circle cx="5" cy="8.5" r="3.6" fill="#fff" stroke="#d23b3b" stroke-width="1.3"/><circle cx="39" cy="8.5" r="3.6" fill="#2f5fd0" stroke="#2f5fd0"/>', 'nodo caldo: porta sinistra rossa, destra blu; piena = lato chiuso (EOT)'),
+  lg('<rect x="9" y="4" width="26" height="9" rx="4" fill="#e3e8ee" stroke="#8794a2"/>', 'nodo freddo'),
+  lg('<rect x="9" y="4" width="26" height="9" rx="4" fill="none" stroke="#9aa5b1" stroke-dasharray="2 2"/>', 'non ancora creato'),
+  lg('<path d="M2,8 H36" stroke="#3d4651" stroke-width="1.4"/>' + ah(42, '#3d4651'), 'arco (dalla porta della sorgente a quella del bersaglio)'),
+  lg('<path d="M2,8 H36" stroke="#3f78b5" stroke-width="1.4"/>' + ah(42, '#3f78b5'), 'arco freddo (in un nodo freddo)'),
+  lg('<rect x="2" y="2" width="40" height="12" fill="#edf3fa"/>', 'a strati: fascia del grafo freddo; sorgenti (assiomi) sopra, bersagli (cut) sotto'),
+  lg('<path d="M2,8 H36" stroke="#a3adb8" stroke-dasharray="2 3"/>' + ah(42, '#a3adb8'), 'scaricato (MINUS)'),
+  lg('<path d="M2,8 H36" stroke="#7b3fe4" stroke-dasharray="6 3" stroke-width="1.5"/>' + ah(42, '#7b3fe4'), 'ADDREV tenuto o in coda'),
+  lg('<circle cx="22" cy="8" r="6" fill="none" stroke="#7b3fe4" stroke-width="1.3"/>', 'revkeep'),
+  lg('<path d="M2,8 H36" stroke="#0b8fc4" stroke-dasharray="5 4"/>' + ah(42, '#0b8fc4'), 'in coda (ADD)'),
+  lg('<path d="M2,8 H34" stroke="#0b8fc4" stroke-dasharray="5 4"/>' + ah(40, '#0b8fc4') + '<rect x="41" y="3" width="2" height="10" fill="#0b8fc4"/>', 'in coda con EOT (EOTADD)'),
+  lg('<circle cx="22" cy="8" r="6" fill="none" stroke="#d23b3b" stroke-dasharray="2 2"/>', 'EOT in coda'),
+  lg('<path d="M2,8 H40" stroke="#f2c230" stroke-width="7" opacity=".55"/>', 'messaggio del passo'),
+  lg('<path d="M2,8 H40" stroke="#18a058" stroke-width="2.2"/>', 'nuovo'),
+  lg('<path d="M2,8 H40" stroke="#e2700e" stroke-width="2.2"/>', 'cambiato (segno o peso)'),
+  lg('<path d="M2,8 H40" stroke="#d23b3b" stroke-dasharray="4 3" opacity=".6"/>', 'tolto'),
+  '<span>rotella: zoom (i nodi e gli spessori restano della stessa dimensione, finché non si toccano); trascina: sposta; clic su un nodo: evidenzialo; &#8592; &#8594; passi, Maiusc ×10, spazio avvia, d prima differenza, f inquadra, r risalto del passo, + e − dimensione dei nodi</span>'
+].join('');
+
+drawChart();
+fitStep();
+render();
+window.__pelcrViewer = {go, get step() { return step; }, runs, get view() { return view; }};
+}
+if (EMBEDDED) boot(EMBEDDED);
+else fetch('data.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(boot)
+  .catch(() => boot(null));
+</script>
+</body>
+</html>

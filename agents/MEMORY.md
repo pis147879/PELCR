@@ -1,6 +1,6 @@
 # Memoria di progetto: PELCR
 
-_Ultimo aggiornamento: 2026-12-19_
+_Ultimo aggiornamento: 2026-12-20_
 
 ## Stato al 2026-12-14 (leggere per primo)
 
@@ -12,8 +12,8 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
 
 ### Branch (locale = origin, salvo dove detto)
 
-- `addrev-frontend` 5a1a54f: branch di lavoro (frontend/backend, ADDREV, 1e7b1ef, sink del grafo freddo,
-  addrev-order). Il branch locale non aveva l'upstream: impostato con `git push -u origin addrev-frontend` (2026-12-19).
+- `addrev-frontend` 9141443 (2026-12-20, poi il commit del visore): branch di lavoro (frontend/backend, ADDREV,
+  1e7b1ef, sink del grafo freddo, addrev-order, place, orientamento dei nodi nuovi con `PELCR_MIRROR=3` di default). Il branch locale non aveva l'upstream: impostato con `git push -u origin addrev-frontend` (2026-12-19).
 - `frontend-backend` 8ed1dbb (senza ADDREV); `non-deterministico` 1812961 (-O2, funzioni predefinite, hash della
   `BookTable`); `addrev` 083b586 (il merge 94737ed con `non-deterministico` c'è solo come `claude/addrev`);
   `booktable-hash` fc6dcbf; `pesi-aritmetici` 37ce0a8; `msgvar` 9bfd08a solo locale.
@@ -62,11 +62,38 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
 ### Decisione: contatori separati delle composizioni (2026-12-19)
 
 Il contatore globale `edge_compositions` non basta per interpretare l'effetto di ADDREV: una catena più o meno
-aggregata può cambiare sia le concatenazioni dei pesi sia l'ordine della riduzione distribuita. Va introdotta una
-separazione tra composizioni ordinarie, concatenazioni/applicazioni ADDREV e `one_optimizations` (quest'ultimo è già
-presente), mantenendo `edge_compositions` come contatore storico compatibile. I contatori vanno azzerati per termine,
-scritti nei log/stats e restituiti dal backend persistente, così i confronti tra `PELCR_REV_CAP`, `NP` e run diverse
-possono distinguere lavoro di aggregazione, lavoro ordinario e schedulazione.
+aggregata può cambiare sia le concatenazioni dei pesi sia l'ordine della riduzione distribuita. La separazione è ora
+implementata: `edge_compositions` resta il conteggio ordinario storico, `addrev_compositions` conta le
+concatenazioni/applicazioni ADDREV e `one_optimizations` era già presente. I contatori sono azzerati per termine,
+scritti nei log/stats, inclusi nel read-back e restituiti dal backend persistente; `scripts/test_classes.sh` li salva
+nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura soltanto il codice ADDREV esistente.
+
+### 2026-12-19: frontend Lean, strada 1 (solo la sintassi)
+
+- Marco ha scelto la strada 1 di `claude/PELCR-frontend-backend.md`. File nuovi `lean.fl`, `lean.y`, `h/lean.h`,
+  `pelcrexamples/lean/` (README con il frammento); modifiche piccole a `les.fl`, `parser.y`, `Makefile`,
+  `agents/readback/pelcr_c_readback.py` (`--lean`), `.gitignore`. Non committato.
+- Aggancio: `#open "x.lean"` in `les.fl` chiama `LeanOpen` e dà il token `LEANFILE`; finché il file Lean è aperto,
+  ogni chiamata di `yylex` dà `LEANFILE` (codice all'inizio delle regole). `line: LEANFILE` in `parser.y` chiama
+  `LeanParse`, che legge fino al prossimo `#reduce`/`#eval` e restituisce `kindex` come una riga `t ;`; alla fine
+  del file (o a `#exit`) restituisce `LEAN_EOF` e il parser di PELCR continua con il suo input, che deve avere
+  `#quit` dopo l'`#open` (`make run` lo aggiunge per i `.lean`). `main.c` e `channel.c` non cambiano.
+- Prefisso `lean`: `#define yyparse leanparse` (e `yylex`, `yyerror`, `yylval`, `yychar`, `yynerrs`, `yydebug`)
+  nel prologo di `lean.y`, non `bison -p` (il primo `make` sul Mac, 2026-12-19, è fallito con un `lean.tab.c`
+  fatto da un `bison lean.y` senza `-p` né `-d`, più nuovo di `lean.y`); `%option prefix="lean"` nel lexer.
+  `LeanParse` (maiuscole) è la funzione chiamata da `parser.y`, `leanparse` il parser di Bison. Il Makefile
+  rifà `lean.tab.c` anche quando manca `lean.tab.h`. Lean non ha terminatori: il lexer dà `L_END` prima di ogni parola chiave di comando e alla fine
+  del file, così il parser si ferma a un `#reduce` senza leggere il comando dopo. Layout solo per `let`: una riga
+  che comincia alla colonna del `let` (o a sinistra) dà `L_LETSEP`. I tipi li salta il lexer (dopo `:` fino a
+  `:=`, `=>` o alla parentesi che chiude); i comandi fuori dal frammento (`import`, `axiom`, `theorem`, ...) fino
+  alla prossima riga a colonna 0. `%expect 2`: una `fun` come ultimo argomento si estende a destra.
+- Stessi costruttori nello stesso ordine di `parser.y`, quindi stesso grafo iniziale. Differenza voluta: un nome
+  legato da `fun`/`let`/parametro vince su un `def` omonimo (in `.plcr` vince il `#def`). `choice` è predefinita se
+  non legata né definita; `choice t` e `choice` sono eta-espanse con nomi `_leanN`.
+- Verifiche nel cloud (Bison 3.8.2, flex 2.6.4): `make test-lean` 19/19 a un rank (forma normale e statistiche);
+  attraverso il backend 17/17 a NP 1, 2, 4 con PELCR_REV 0 e 1; un file con tre `#reduce` dà i tre termini
+  attraverso il backend (a un processo vale il difetto noto: 0 composizioni dopo il primo termine); 16 esempi
+  `.plcr` con le stesse statistiche di prima; `make test-nd` 68/68. Errori con riga e motivo (numerali, `if`, ...).
 
 ### 2026-12-19: addrev-order.patch e test in tre classi
 
@@ -91,6 +118,108 @@ possono distinguere lavoro di aggregazione, lavoro ordinario e schedulazione.
   (copia in `OUTPUT/cloud-transfer/ndpelcr-0f17c0f2.tar.gz`), poi `NDPELCR_PYTHON=.../code/ND-VM-PELCR/python`.
 - iulia non si raggiunge dalle sessioni di Claude: Remote Control è spento per l'organizzazione e la VM del Mac
   non raggiunge gli host interni. I test su iulia li lancia Marco (ROADMAP, "Test in tre classi").
+
+### 2026-12-19: perché non si vede speedup
+
+- Bisezione nel cloud (dd4, 1 e 2 rank, 2fdae2f → 5a1a54f): a 2 rank dd4 è sempre stato più lento che a 1;
+  l'hash della BookTable aveva migliorato i 2 rank, poi nessun cambiamento oltre il rumore.
+- `make bench` ha tempi a passi di circa 1 s (il ciclo di attesa fa `sleep 1`): su dd4 non serve.
+- perf a 2 rank, dd4 senza ADDREV: 13,4 s di CPU contro 2,5 s a 1 rank per lo stesso lavoro; per rank 3,2 s in
+  Open MPI (vader, `opal_progress`), 2,5 s nel codice di PELCR (`table_iget` della BookTable, AddEdge e
+  NodeCombustion con cache miss). Ciclo principale: 1 rank 990 azioni per iterazione; 2 rank 420–480 azioni per
+  iterazione con lavoro, il 97 % delle iterazioni vuote ma brevi; ogni azione costa circa il doppio.
+- p333rs (catena di succ) è sequenziale: a 2 rank 3,4 azioni per iterazione e i rank si aspettano.
+- In Safe-PELCR (`ranks.sh`) dd3 I I ha un budget per rank: confrontare le composizioni al secondo, non i tempi.
+  La misura di iulia del 16 dicembre (fusioni più lente a 2 e 4 rank) è prima della rifusione all'arrivo.
+- Aggregazione (2026-12-19): azioni per messaggio MPI su dd4 31 a 2 rank, 8,3 a 4, 5,1 a 8, 3,1 a 16 (timeout di
+  60 azioni locali per destinazione, buffer svuotati a ogni fine batch, controllo O(p) per azione). Prova in
+  `scripts/patches/aggregazione.patch` + `scripts/aggregazione.sh` (build in una cartella temporanea, il repo
+  non cambia); con attesa a fine batch e timeout per (p−1) i messaggi per composizione calano di 3–4 volte.
+  Su iulia (dd5, ADDREV, 64/128 rank, 5–12 s per run): 1,2 messaggi MPI per composizione, 1,7 azioni per
+  messaggio; le varianti calano i messaggi al massimo di 1,6 volte (i rank restano senza lavoro e svuotano i
+  buffer); con ADDREV ritardare i messaggi cambia il lavoro (a 128 rank fino a 2 volte le composizioni).
+  Su iulia il clone `~/PELCR` è sul branch `cianf` con modifiche locali non nostre: per `addrev-frontend` si
+  usa il clone `~/PELCR-anthropic/PELCR-addrev`.
+- Posizione dei nodi (2026-12-19): i due archi del nodo creato da una combustione vanno comunque ai rank delle
+  sorgenti dei due archi composti; il rank del nodo decide dove vanno dopo i residui che puntano a lui. Località
+  pura = un solo rank al lavoro; la variante `PELCR_PLACE=5` (rank di una sorgente con travaso verso rank molto
+  più scarichi) dimezza le azioni remote nel cloud.
+- iulia, dd5 senza ADDREV (2026-12-19 sera): default 204,9 / 187,2 / 84,7 s a 32 / 64 / 128 rank, `tickp`
+  147,3 / 126,2 / 71,3 s, stesse composizioni e famiglie. Da 32 a 64 rank il tempo quasi non scende: con
+  `--map-by core` stanno sullo stesso socket (ipotesi poi smentita: con `place` il tempo si dimezza a ogni
+  raddoppio da 32 a 128 rank, quindi il limite era il traffico).
+- iulia, dd5 senza ADDREV con `PELCR_PLACE=5` (2026-12-19 sera): 158,8 / 75,2 / 37,8 s a 32 / 64 / 128 rank,
+  2,2–2,5 volte meno di oggi a 64 e 128 rank; azioni remote per composizione circa 1,0 invece di 1,8.
+- dd6 a 128 rank con `place` (2026-12-19, 22:02): 3528,9 s, 25.533.674.790 composizioni, 7,24 M/s, 226 famiglie,
+  picco di bench 2254 GB; il 7 dicembre 5529,5 s, 23,9·10⁹ composizioni, 4,33 M/s. Azioni remote per
+  composizione 1,09, messaggi MPI per composizione 1,05.
+- 256 rank su iulia: con `--bind-to core --map-by core` mpirun non parte (128 core fisici); servono
+  `--use-hwthread-cpus --map-by hwthread --bind-to hwthread`. dd5 senza ADDREV con `place`: 33,0 s a 256 thread
+  contro 37,8 s a 128 core (13 % meno), bilanciamento 1,38 contro 1,10.
+- dd6 a 256 thread con `place` (2026-12-19, 23:27): 2142,9 s, 25.002.418.099 composizioni, 11,67 M/s, 226
+  famiglie; 1,65 volte meglio di 128 core. A 256 rank le righe "SEND TO" del riassunto escono mescolate
+  (msg/comp 13,4 impossibile): i conteggi dei messaggi a 256 rank non sono affidabili.
+- dd6 a 256 thread con `place` e `btl_vader_free_list_max 32768` (2026-12-20, 00:08): 1601,7 s, 23.973.972.939
+  composizioni, 14,97 M/s, 226 famiglie, msg/comp 0,78 (plausibile). Flag di iulia per 256 rank:
+  `--use-hwthread-cpus --map-by hwthread --bind-to hwthread`, vader come per 128 con free_list_max 32768.
+  Ma su dd5 senza ADDREV a 256 thread la lista non conta (16384 / 32768 / 65536: 31,4 / 33,3 / 31,7 s, segmento
+  512 MB): il guadagno di dd6 fra 23:27 e 00:08 può essere variabilità di ADDREV; serve una seconda run.
+- dd6 a 256 thread, lista 65536, segmento 512 MB (2026-12-20 05:28): 755,3 s ma con 11.995.149.791 composizioni,
+  metà delle altre run, stesse 226 famiglie, 15,88 M/s. Con ADDREV il lavoro su molti rank ha due valori in
+  rapporto 2 (anche dd5: circa 45 M o 89–97 M).
+- 2026-12-20: `place` nei sorgenti (`LightProcess9` in `distribution.c`, scan dei timeout ogni 16 azioni in
+  `combustion.c`); per tornare a prima: `PELCR_PLACE=0 PELCR_AGG_SCAN=1`. Nel working tree c'è anche il lavoro
+  dell'altro agente (contatori ADDREV, frontend Lean con `lean.y`/`lean.fl`, `.gitignore` che ignora
+  `/Makefile`): `combustion.c` contiene le due cose.
+- Fusioni di Safe-PELCR e regole di ottimizzazione di BOHM (2026-12-19, build con stats.patch): dd2 I I
+  BOHM 22 regole, PELCR 84–110 fusioni; 2 2 2 2 I I BOHM 47, PELCR 175–282; le fusioni non tolgono
+  composizioni (938 contro 136 interazioni, 1.662 contro 260).
+- Il cloud ha 2 core veri; `perf` si installa con `apt-get install linux-tools-generic`
+  (`/usr/lib/linux-tools-*/perf`) e funziona.
+
+### 2026-12-20: da che cosa dipende il lavoro con ADDREV
+- Dall'orientamento dei nodi nuovi. In un fire l'arco verso la sorgente di XJ (l'ultimo arrivato) esce dal nodo
+  nuovo a sinistra, quello verso la sorgente di XI a destra, e ADDREV contrae solo gli archi unari che escono a
+  sinistra: quale residuo è contraibile dipende da quale arco è arrivato per ultimo. Il prodotto è simmetrico,
+  quindi scambiare i lati non cambia la riduzione; senza ADDREV non cambia nemmeno il lavoro.
+- A 1 rank l'ordine FIFO sceglie sempre l'orientamento cattivo; rovesciando ogni nodo nuovo caldo
+  (`PELCR_MIRROR=1`, `scripts/patches/orientamento.patch`, non nei sorgenti): dd3 9213 → 5092, dd4 934.344 →
+  284.056, dd5 252,7 M → 45,06 M (il pavimento visto su più rank). Il modo 3 (esce a sinistra l'arco verso la
+  sorgente dell'arco a destra del nodo del fire, indipendente dall'ordine di arrivo) dà 4994, 291.554 e 45,24 M a
+  1 rank e 44,96–44,97 M su dd5 a 2 rank; `MIRROR=1` a 2 rank peggiora (50,4–58,4 M).
+- Il grafo finale ha un nucleo fisso (dd3: 161 lati con 3 archi, 5 con 2); cambia il numero di lati freddi con un
+  solo arco (catene unarie non contratte): 822–2107. Non è la corsa con il bordo freddo: ritardare a 1 rank gli
+  archi con sorgente fredda (`PELCR_COLD_LAST`, strumentazione) lascia 9213 composizioni e 2600 archi freddi.
+- Conta la coerenza: orientare i primi 100–300 fire di dd3 in un modo e il resto nell'altro dà 16–19 k
+  composizioni, quasi quanto senza ADDREV (20,9 k). Orientamento a caso a 1 rank (`MIRROR=2`, seme): due livelli.
+- Correttezza con `MIRROR=1`: test-nd 68/68, forme normali uguali a REV=0, costanti ok, stress dd2succ 20/20.
+- Dati, patch e strumentazione in `OUTPUT/addrev-livelli/`; `scripts/aggregazione.sh` ha le varianti `mirror<k>`,
+  `oldmirror<k>`, `onepref<k>` e `canon` (applica la patch su una copia di HEAD).
+- Sul Mac (3 serie): a 1 rank `mirror1` 24–27 s e 3,6 GB contro 145–161 s e 10,7 GB; a 8 rank `mirror3` sempre
+  45 M; a 16 rank il raddoppio resta (89,3 / 44,9 / 89,6 M). Il livello alto ha il doppio esatto di archi
+  freddi: è un evento binario diverso dall'orientamento.
+- Seconda scelta che dipende dall'ordine: nell'ottimizzazione dell'uno con entrambi i residui uno si toglie XI
+  (l'arco più vecchio). `PELCR_ONEPREF=1` (togliere XJ) a 1 rank porta dd4 da 934.344 a 281.488; `ONEPREF=2`
+  toglie l'arco a destra del nodo del fire. `canon` = `MIRROR=3 ONEPREF=2`: entrambe le scelte indipendenti
+  dall'ordine di arrivo; read-back verificato.
+- Mac, 16 rank, 4 serie: mirror3 e canon 3 su 4 sul pavimento ciascuno; il raddoppio non dipende da queste
+  scelte. Su dd2 e dd3 nel cloud non c'è raddoppio: nucleo del grafo finale fisso (dd2: 19 lati con due
+  archi), variano solo i lati unari (dd2 17–27).
+- iulia, dd6 a 256 thread con `mirror3` (2026-12-20 08:12, c5d454f): 832,1 s, 11,9995·10⁹ composizioni,
+  226 famiglie: sul pavimento (place nella run migliore 755,3 s, 11,995·10⁹). Il modo 3 non abbassa il
+  pavimento, cambia quanto spesso ci si arriva.
+- Visore passo passo: dump per passo con `OUTPUT/addrev-livelli/visore/visore.patch` (`PELCR_STEPDUMP`,
+  1 rank, lanciato con `make run`), formato in `LEGGIMI.md`. Visore fatto (2026-12-20): `dd2-visore.html`,
+  generato da `build_viewer.py` nel modello `viewer.html`. Nei messaggi del dump `sto` è il valore di PELCR
+  (IN = 1 caldo, OUT = 0 freddo); nei nodi il campo è 1 se freddo. dd2: prima differenza al passo 51, primo
+  ADDREV al passo 148 in B e al 317 in A.
+  Layout a strati (richiesta di Marco, 2026-12-20): archi dall'alto (assioma, sorgente) al basso (cut,
+  bersaglio), nuova generazione verso l'alto, grafo freddo a sinistra con un colore suo.
+  Poi su canvas (zoom che tiene fissa la dimensione dei nodi e degli spessori, come chiesto da Marco),
+  dati per differenze, e dd3 modo 3 (`dd3-m3-visore.html`); la versione SVG resta in `viewer-svg.html`.
+- 2026-12-20: il modo 3 è nei sorgenti come default (9141443): `PELCR_MIRROR=0` per l'orientamento di prima,
+  1 e 2 restano esperimenti, `PELCR_ONEPREF` resta 0. Il visore è in `agents/visore/` (la patch del dump è
+  rifatta su 9141443; la run A di dd2 va lanciata con `PELCR_MIRROR=0`).
 
 ### Principi di Marco (vincoli di disegno)
 
