@@ -1,0 +1,264 @@
+--- a/h/mydefs.h
++++ b/h/mydefs.h
+@@ -110,6 +110,9 @@
+ #define LOADLIB_TAG 10
+ #define LOADFUN_TAG 11
+ #define COLD_TAG 12 /* type of a message (not an MPI tag): its target node is cold (SendColdNotice in graph.c) */
++#define REV_ANSWER_TAG 15  /* the answer of v to (B, ADDREV) with PELCR_REV_ANYSIDE (rev.c): vsource.side 1 accepted */
++#define REV_GRANTED_TAG 16 /* the unary edge that waited, accepted: an EOTADD_TAG of weight 1 that stays (revkeep) */
++#define REV_DENIED_TAG 17  /* the unary edge that waited, refused: an EOTADD_TAG with its weight */
+ #define EOTADD_TAG 14 /* type of a message: an edge (ADD_TAG) that also carries the EOT of its target seminode, the
+                          last edge it receives (see EdgeArrival in combustion.c) */
+ /* ANTO */
+--- a/h/graph.h
++++ b/h/graph.h
+@@ -44,6 +44,7 @@
+ #endif
+ 	int printed;  /* used in Print function to avoid duplication of the node*/
+ 	int families; /* the maximal number of family reductions in compositions of edges onto the node*/
++	int revwait;  /* PELCR_REV_ANYSIDE: a unary edge waits for the answer of its source (rev.c) */
+ } node;
+ 
+ typedef struct edge {
+--- a/rev.c
++++ b/rev.c
+@@ -54,6 +54,20 @@
+ long rev_maxsemi = 0;    /* the most ADDREV held by a seminode */
+ long rev_toolong = 0;    /* unary edges not optimized: their weight is longer than the limit */
+ 
++long rev_requests = 0;   /* PELCR_REV_ANYSIDE: ADDREV asked */
++long rev_denied = 0;     /* refused by the source: it held an ADDREV on its other side */
++long rev_left = 0, rev_right = 0; /* asked from the LEFT side, from the RIGHT side */
++static int rev_anyside = -1;
++
++int
++RevAnySide(void) {
++	if (rev_anyside < 0) {
++		const char *e = getenv("PELCR_REV_ANYSIDE");
++		rev_anyside = (e != NULL && e[0] != '\0' && e[0] != '0');
++	}
++	return rev_anyside;
++}
++
+ static int rev_enabled = -1;
+ static int rev_cap = 0;
+ 
+@@ -83,7 +97,7 @@
+ 
+ static int
+ rev_eligible(int creator, int sourceside, int sourcesto, const node *n, const weight *w, int unary) {
+-	if (!(unary && (creator != size) && (sourceside == LEFT) && (sourcesto != OUT) && (n->sto != OUT)
++	if (!(unary && (creator != size) && ((sourceside == LEFT) || RevAnySide()) && (sourcesto != OUT) && (n->sto != OUT)
+ 	      && !WeightIsOne(w)))
+ 		return 0;
+ 	if (W_NLETTERS(w) > rev_cap) { /* the weight is already too long: no more optimization */
+@@ -158,6 +172,14 @@
+ 	                 (m->tpy == EOTADD_TAG) && (rev_edges((m->side == LEFT) ? n->left.vector : n->right.vector) == 0))) {
+ 		rev_send(m->vsource.rankpuit, m->vsource.creator, m->vsource.source, m->vsource.sto, m->vsource.side, m, n,
+ 		         m->side, MessageWeight(m));
++		if (RevAnySide()) { /* the edge waits for the answer of its source, with its weight */
++			rev_requests++;
++			if (m->vsource.side == LEFT)
++				rev_left++;
++			else
++				rev_right++;
++			return 2;
++		}
+ 		WeightSetOne(&t.h);
+ 		MessageSetWeight(m, &t.h);
+ 		return 1;
+@@ -188,6 +210,21 @@
+ 	return q;
+ }
+ 
++/* PELCR_REV_ANYSIDE: the answer of v to the node n where B waits (m is the ADDREV) */
++static void
++rev_answer(const struct messaggio *m, int accepted) {
++	struct messaggio r;
++	memset(&r, 0, sizeof(r));
++	r.tpy = REV_ANSWER_TAG;
++	r.sender_load = incoming_actions_snapshot;
++	r.vtarget = m->vsource;      /* n, and the side of B at n */
++	r.side = m->vsource.side;
++	r.vsource.rankpuit = rank;
++	r.vsource.side = accepted;
++	WeightSetOne(&r.weight.h);
++	PushMessage(&r);
++}
++
+ /* (B, ADDREV) arrives at v: it becomes an edge of v (sign REVSIGN) on the side B leaves from, the
+    side of the residuals of B; its composition with the edges A of the other side changes their
+    weight into BA, and A goes on: if it is unary it stays with weight 1 and (BA, ADDREV) goes on */
+@@ -200,6 +237,16 @@
+ 
+ 	if (v->sto == OUT)
+ 		rev_cold++;
++	if (RevAnySide()) { /* at most one ADDREV per node: refused if v holds one on its other side, or is cold */
++		int other = 0;
++		for (p = so->vector; p != NULL; p = p->vector)
++			other |= (p->sign == REVSIGN);
++		if (other || v->sto == OUT || v->revwait) { /* a node that waits refuses: no cycle of waiting nodes */
++			rev_denied++;
++			rev_answer(m, 0);
++			return;
++		}
++	}
+ 	r = NewReferenceLetters(W_NLETTERS(MessageWeight(m)));
+ 	WeightCopy(&r->weight, MessageWeight(m));
+ 	r->source = m->vsource.source;
+@@ -228,7 +275,7 @@
+ 		rev_applied++;
+ 		/* unary: the side of p is complete and has only p; p not discharged yet (it can still be
+ 		   composed: its EOT has not been sent) */
+-		if (rev_eligible(p->creator, p->side, p->sto, v, &t.h,
++		if (!RevAnySide() && rev_eligible(p->creator, p->side, p->sto, v, &t.h,
+ 		                 (p->sign == PLUS) && (so->eot == 1) && (rev_edges(so->vector) == 1))) {
+ 			struct messaggio a;
+ 			memset(&a, 0, sizeof(a));
+@@ -243,6 +290,8 @@
+ 		if (keep) /* its source waits for (BA, ADDREV): see RevFilterAdd */
+ 			p->revkeep = 1;
+ 	}
++	if (RevAnySide())
++		rev_answer(m, 1); /* after the ADDREV is in place: the edges moved by B come after it */
+ }
+ 
+ /* AttachNodeToCold: a node that holds an ADDREV becomes cold (statistics) */
+@@ -269,4 +318,7 @@
+ 		       "than %d letters)\n",
+ 		       rank, rev_sent, rev_applied, rev_forwarded, rev_cold, rev_late_cold, rev_maxletters, rev_maxsemi,
+ 		       rev_toolong, rev_cap);
++	if (RevEnabled() && RevAnySide())
++		printf("(%d) ADDREV any side       :  %ld asked (%ld from the LEFT, %ld from the RIGHT), %ld refused\n", rank,
++		       rev_requests, rev_left, rev_right, rev_denied);
+ }
+--- a/combustion.c
++++ b/combustion.c
+@@ -1140,6 +1140,70 @@
+ 	}
+ }
+ 
++/* PELCR_REV_ANYSIDE (rev.c): the nodes whose unary edge waits for the answer of its source, the
++   edge, and the messages to those nodes, kept in their order until the answer */
++struct rev_wait {
++	node *n;
++	int edge; /* 1: the unary edge that waits, 0: a message to n that came after it */
++	struct messaggio m;
++};
++static struct rev_wait *rw = NULL;
++static long rw_n = 0, rw_cap = 0;
++
++static void
++RevWaitKeep(node *n, struct messaggio *m, int edge) {
++	if (rw_n == rw_cap) {
++		rw_cap = rw_cap ? 2 * rw_cap : 256;
++		rw = (struct rev_wait *)realloc(rw, (size_t)rw_cap * sizeof(struct rev_wait));
++		if (rw == NULL) {
++			fprintf(stderr, "(%d) PELCR: no memory for the messages that wait\n", rank);
++			exit(-1);
++		}
++	}
++	rw[rw_n].n = n;
++	rw[rw_n].edge = edge;
++	memcpy(&rw[rw_n].m, m, sizeof(struct messaggio)); /* the copy takes the weight */
++	m->wlong = NULL;
++	rw_n++;
++}
++
++/* a message at the head of the queue (it is taken before the others) */
++static void
++PushFrontMessage(struct messaggio *m) {
++	struct mbuffer *l = &incoming[0];
++	GrowPendingBuffer(l);
++	l->first = (l->first - 1 + l->capacity) % l->capacity;
++	memcpy((char *)(&l->stack[l->first]), (char *)m, sizeof(struct messaggio));
++	pending_actions++;
++	InCounter[m->sender]--; /* it was counted when it was taken: it will be taken again (termination) */
++}
++
++/* the answer for n: the unary edge goes first, then the messages that waited, in their order */
++static void
++RevWaitRelease(node *n, int accepted) {
++	long i, j, e = -1;
++	n->revwait = 0;
++	for (i = rw_n - 1; i >= 0; i--)
++		if (rw[i].n == n && !rw[i].edge)
++			PushFrontMessage(&rw[i].m);
++	for (i = 0; i < rw_n; i++)
++		if (rw[i].n == n && rw[i].edge)
++			e = i;
++	if (e >= 0) {
++		if (accepted) {
++			weight one;
++			WeightSetOne(&one);
++			MessageSetWeight(&rw[e].m, &one);
++		}
++		rw[e].m.tpy = accepted ? REV_GRANTED_TAG : REV_DENIED_TAG;
++		PushFrontMessage(&rw[e].m);
++	}
++	for (i = j = 0; i < rw_n; i++)
++		if (rw[i].n != n)
++			rw[j++] = rw[i];
++	rw_n = j;
++}
++
+ void
+ PushIncomingMessage(int priority, struct messaggio *m) {
+ 	struct mbuffer *l;
+@@ -1473,23 +1537,37 @@
+ 						break;
+ 					}
+ 					sourceaddress = StoreBookedAddress(e.creator, (long)e.source, e.sto);
++					if (sourceaddress->revwait) {
++						RevWaitKeep(sourceaddress, &msg, 0);
++						break;
++					}
+ 					EotArrival(sourceaddress, msg.side);
+ 				} break;
+ 
+-				case ADD_REV_TAG:
++				case ADD_REV_TAG: /* also at a node that waits: it refuses (rev.c) */
+ 					RevArrive(&msg);
+ 					break;
+ 
++				case REV_ANSWER_TAG:
++					RevWaitRelease(StoreBookedAddress((msg.vtarget).creator, (long)(msg.vtarget).source, msg.vtarget.sto),
++					               msg.vsource.side);
++					break;
++
+ 				case COLD_TAG:
+ 					/* the node is the source of an edge that points to a cold node (SendColdNotice) */
+ 					if (!cold_sink)
+ 						StoreBookedAddress((msg.vtarget).creator, (long)(msg.vtarget).source, OUT);
+ 					break;
+ 
++				case REV_GRANTED_TAG:
++				case REV_DENIED_TAG:
+ 				case ADD_TAG:
+ 				case EOTADD_TAG: {
+ 					node *targetaddress;
+ 					edge e;
++					int waited = msg.tpy; /* REV_GRANTED_TAG or REV_DENIED_TAG: RevFilterAdd already done */
++					if (waited == REV_GRANTED_TAG || waited == REV_DENIED_TAG)
++						msg.tpy = EOTADD_TAG;
+ 
+ 					/* the first edge on the rank 0 process correspond to
+ 					 the principal conclusion of the proof net, so it is the
+@@ -1508,7 +1586,16 @@
+ 						TRACING printf("(%d) ********** principal port address %p\n", rank, principal);
+ 					};
+ 
+-					int revkeep = RevFilterAdd(&msg, targetaddress);
++					if (targetaddress->revwait) {
++						RevWaitKeep(targetaddress, &msg, 0);
++						break;
++					}
++					int revkeep = (waited == REV_GRANTED_TAG) ? 1 : (waited == REV_DENIED_TAG) ? 0 : RevFilterAdd(&msg, targetaddress);
++					if (revkeep == 2) { /* the unary edge waits for its source (PELCR_REV_ANYSIDE) */
++						targetaddress->revwait = 1;
++						RevWaitKeep(targetaddress, &msg, 1);
++						break;
++					}
+ 					e = msg.vsource;
+ 
+ 					AddEdge(targetaddress, e.rankpuit, e.source, e.sto, MessageWeight(&msg), e.creator, msg.side, e.side);

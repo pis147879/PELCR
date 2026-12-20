@@ -64,6 +64,20 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       composizioni, 226 famiglie, max/mean 1,32: sul pavimento, come la run migliore di place (755,3 s,
       11.995.149.791; il 10 % di tempo in più è la velocità per composizione, 14,4 contro 15,9 M/s). Una run sola:
       per la frequenza del pavimento servono più run di dd5 su iulia (place e mirror3 a 64/128/256)
+- [ ] ADDREV da qualunque lato, deciso dalla sorgente (`PELCR_REV_ANYSIDE=1`, `scripts/patches/addrev-lato.patch`
+      su 56aa55f, non nei sorgenti; idea di Marco, 2026-12-20): l'arco unario chiede l'ADDREV qualunque sia il
+      lato da cui esce, e il nodo n lo tiene senza bruciarlo finché la sorgente v risponde (i messaggi per n
+      aspettano con lui, poi passano in testa alla coda nel loro ordine). v accetta se non tiene un ADDREV
+      sull'altro lato, non è freddo e non aspetta a sua volta (niente cicli di attesa); se rifiuta, n brucia
+      l'arco con il suo peso. L'inoltro lungo le catene è spento in questa modalità (a 1 rank non capitava mai).
+      Cloud: a 1 rank dd2 473, dd3 4624, dd4 277.096, dd5 44.920.995 (normale 553 / 9213 / 934.344 / 252,7 M,
+      mirror3 490 / 4994 / 291.554 / 45,24 M), identici con `PELCR_MIRROR` 0 o 3: l'orientamento non conta
+      più; 0 rifiuti. Su 2–8 rank dd3 4399–5024, dd4 277–301 k, dd5 a 2 rank 44.910.750; rifiuti 1–56.
+      Forme normali uguali a REV=0, test-nd 68/68 a np 1, 2, 4, costanti ok (tranne crypto), stress dd2succ
+      20/20 a np 4 e 8. Da provare sul Mac a 16 rank e su iulia (`VARIANTS="default anyside"`); poi decidere
+      con Marco se metterlo nei sorgenti e se riattivare l'inoltro con la stessa domanda alla sorgente.
+      Resta da vedere la convenienza (idea di Marco): se un nodo ha due archi unari, quale lato contrarre
+      (per esempio quello con più controarchi); oggi vince il primo che arriva, ma i rifiuti sono rari
 - [x] Visore della riduzione passo passo (chat "visore-comparatore", 2026-12-20): due run di dd2 a 1 rank,
       normale e `PELCR_MIRROR=3` (553 e 490 composizioni, uguali fino al passo 50, prima differenza al 51),
       layout fisso per i nodi che non cambiano, nessuna sovrapposizione. `OUTPUT/addrev-livelli/visore/`:

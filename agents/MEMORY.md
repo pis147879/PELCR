@@ -221,6 +221,14 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
   1 e 2 restano esperimenti, `PELCR_ONEPREF` resta 0. Il visore è in `agents/visore/` (la patch del dump è
   rifatta su 9141443; la run A di dd2 va lanciata con `PELCR_MIRROR=0`).
 
+- ADDREV da qualunque lato (`PELCR_REV_ANYSIDE=1`, `scripts/patches/addrev-lato.patch`, 2026-12-20): perché
+  conta il lato. L'arco unario B (v -> n) è contraibile solo se esce da v a sinistra: il lato si fissa quando v
+  nasce e passa a ogni arco spostato dall'ottimizzazione dell'uno (visore dd2: passi 92, 130, 148, 183). Al più
+  un ADDREV per nodo, perché con due a v il prodotto avrebbe B_R* B_L al posto di B_L B_R* (con p e q: q* p = 0
+  contro p q* diverso da 0). Con la scelta rimandata (n chiede, v risponde, n aspetta) il lavoro non dipende
+  più dall'orientamento: a 1 rank dd4 277.096, dd5 44,92 M; forme normali verificate. Per la terminazione su
+  più rank un messaggio rimesso in coda va scontato da InCounter (altrimenti la run non finisce).
+
 ### Principi di Marco (vincoli di disegno)
 
 - Ogni proprietà, anche globale, è un invariante del passo elementare; niente passate globali (il garbage va

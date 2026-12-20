@@ -42,6 +42,10 @@
 #   onepref<k>  the defaults and PELCR_ONEPREF=k (same patch): which edge the optimization of one removes
 #               when both residuals are one; 1 XJ, 2 the edge on the RIGHT of the node of the fire
 #   canon       the defaults, PELCR_MIRROR=3 and PELCR_ONEPREF=2: both choices independent of the order
+#   anyside     the defaults and PELCR_REV_ANYSIDE=1 (scripts/patches/addrev-lato.patch, applied when it is
+#               not in the sources): a unary edge asks its ADDREV from either side of its source and waits
+#               for the answer; the source accepts if it holds no ADDREV on its other side
+#   oldanyside  old and PELCR_REV_ANYSIDE=1
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 patch=$root/scripts/patches/aggregazione.patch
@@ -64,6 +68,8 @@ envof() {
 	oldmirror[0-9]*) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=1 PELCR_MIRROR=${1#oldmirror}" ;;
 	onepref[0-9]*) echo "PELCR_ONEPREF=${1#onepref}" ;;
 	canon) echo "PELCR_MIRROR=3 PELCR_ONEPREF=2" ;;
+	anyside) echo "PELCR_REV_ANYSIDE=1" ;;
+	oldanyside) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=1 PELCR_MIRROR=0 PELCR_REV_ANYSIDE=1" ;;
 	*) echo "unknown variant $1" >&2; exit 2 ;;
 	esac
 }
@@ -88,6 +94,16 @@ case " $variants " in
 		applied="$applied + orientamento.patch"
 	else
 		echo "orientamento.patch does not apply to HEAD"; exit 1
+	fi ;;
+esac
+case " $variants " in
+*anyside*)
+	if grep -q RevAnySide "$work/rev.c"; then
+		:
+	elif (cd "$work" && git apply "$root/scripts/patches/addrev-lato.patch"); then
+		applied="$applied + addrev-lato.patch"
+	else
+		echo "addrev-lato.patch does not apply to HEAD"; exit 1
 	fi ;;
 esac
 cp "$work/$makehead" "$work/Makefile.head"
