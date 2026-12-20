@@ -872,6 +872,69 @@ DischargeSide(edge *P) {
 		}
 }
 
+/* The orientation of the node created by a fire (PELCR_MIRROR).  The product is symmetric (b^* a is
+   the adjoint of a^* b): the two sides of the new node can be exchanged and the reduction is the same,
+   but ADDREV contracts only the unary edges that leave their node on the LEFT (rev.c), so the side on
+   which each residual leaves decides which of them can be contracted.  Until 20 December 2026 the edge
+   toward the source of XJ (the edge just arrived) left the new node on the LEFT and the one toward the
+   source of XI on the RIGHT: the orientation depended on the order of arrival.  On one rank (the order
+   of the queue) dd5.plcr took 252.7 M compositions, with every new node mirrored 45.1 M; on several ranks
+   the order mixes the two orientations and the work fell on one of a few levels.  By default now
+   (mode 3) the orientation depends only on the sides of the node of the fire, a rule local to the step:
+   the edge toward the source of the edge on the RIGHT of n leaves on the LEFT.  On one rank dd2.plcr
+   takes 490 compositions instead of 553, dd3.plcr 4994 instead of 9213, dd5.plcr 45.2 M instead of
+   252.7 M, with the same families.  Without
+   ADDREV the orientation changes nothing.
+     PELCR_MIRROR=3  by the sides of the node of the fire (default)
+     PELCR_MIRROR=0  as before 20 December: the edge toward the source of XJ leaves on the LEFT
+     PELCR_MIRROR=1  every hot new node mirrored: the edge toward the source of XI leaves on the LEFT
+     PELCR_MIRROR=2  mirrored at random (seed PELCR_MIRROR_SEED, default 1): the levels on one rank
+   Cold new nodes are never mirrored (ADDREV does not act on cold nodes).
+   The same choice appears in the optimization of one when both residuals are one (the two weights
+   are equal): the edge XI is removed and the source of XJ gets the edge, or the other way round, and
+   which one is removed depends on the order of arrival again.
+     PELCR_ONEPREF=0  as before: XI is removed (default)
+     PELCR_ONEPREF=1  XJ is removed
+     PELCR_ONEPREF=2  whatever the order of arrival: the edge on the RIGHT of n is removed */
+static int mirror_mode = -1;
+static unsigned long long mirror_state;
+
+static int
+MirrorNewNode(int sto, int polarity) {
+	if (mirror_mode < 0) {
+		const char *e = getenv("PELCR_MIRROR"), *sd = getenv("PELCR_MIRROR_SEED");
+		mirror_mode = (e != NULL) ? atoi(e) : 3;
+		mirror_state = ((sd != NULL) ? strtoull(sd, NULL, 10) : 1ULL) * 6364136223846793005ULL
+		               + 1442695040888963407ULL + (unsigned long long)rank * 7919ULL;
+		if (mirror_mode != 3 && rank == 0)
+			printf("(%d) orientation of the new nodes: PELCR_MIRROR=%d\n", rank, mirror_mode);
+	}
+	if ((mirror_mode == 0) || (sto == OUT))
+		return 0;
+	if (mirror_mode == 2) {
+		mirror_state = mirror_state * 6364136223846793005ULL + 1442695040888963407ULL;
+		return (int)((mirror_state >> 33) & 1);
+	}
+	if (mirror_mode == 3)
+		return (polarity == LEFT);
+	return 1;
+}
+
+/* both residuals are one: 1 if XJ is the edge to remove (see above) */
+static int
+OneRemovesXJ(int polarity) {
+	static int pref = -1;
+	if (pref < 0) {
+		const char *e = getenv("PELCR_ONEPREF");
+		pref = (e != NULL) ? atoi(e) : 0;
+		if (pref != 0 && rank == 0)
+			printf("(%d) optimization of one with both residuals one: PELCR_ONEPREF=%d\n", rank, pref);
+	}
+	if (pref == 2)
+		return (polarity == RIGHT);
+	return (pref == 1);
+}
+
 /* the combustion of the newest edge XJ of the side polarity of n with the edges XI of the other
    side.  closing: XJ is the last edge of its side (EOTADD_TAG), every XI is discharged; done: the
    other side is complete, XJ is discharged at the end (see above) */
@@ -882,7 +945,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
 	int counter;
 	wbuf pos, neg;
 	char ws1[MAXLENWEIGHT], ws2[MAXLENWEIGHT];
-	int proc, sto, outp;
+	int proc, sto, outp, mirror;
 	static edge *aux;
 	struct messaggio m;
 
@@ -939,7 +1002,9 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
 		if (!outp) {
 			TRACING fprintf(logfile, "NULL(%d)\n", outp);
 			failed_compositions++;
-		} else if (isone(&pos.h) && !((XJ->sto == OUT) && (XI->sto != OUT)) && !XI->revkeep) {
+		} else if (isone(&pos.h) && !((XJ->sto == OUT) && (XI->sto != OUT)) && !XI->revkeep
+		           && !(isone(&neg.h) && !((XI->sto == OUT) && (XJ->sto != OUT)) && !XJ->revkeep
+		                && OneRemovesXJ(polarity))) {
 			/* the optimization of one would give the source of XI, hot, an edge toward the source of XJ,
 			   cold: not done (a fire creates a cold node instead), so that no node becomes cold after its
 			   creation; from a cold source it is done */
@@ -1009,12 +1074,13 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
 			TRACING fflush(logfile);
 			/*DEBUG Print(G,edge_compositions);*/
 			SendCreateNewNode(proc, sto, aux);
-			TRACING fprintf(logfile, "(%d)- sto:%d pol:%d side:%d\n", rank, sto, LEFT, XJ->side);
-			StoreMessage(&m, XJ, aux, &neg.h, sto, LEFT);
+			mirror = MirrorNewNode(sto, polarity);
+			TRACING fprintf(logfile, "(%d)- sto:%d pol:%d side:%d\n", rank, sto, mirror ? RIGHT : LEFT, XJ->side);
+			StoreMessage(&m, XJ, aux, &neg.h, sto, mirror ? RIGHT : LEFT);
 			ChannelMarkCreated(&m, XI); /* the other edge of the new node goes to the source of XI */
 			CombustionSend(&m, done);
-			TRACING fprintf(logfile, "(%d)+ sto:%d pol:%d side:%d", rank, sto, RIGHT, XI->side);
-			StoreMessage(&m, XI, aux, &pos.h, sto, RIGHT);
+			TRACING fprintf(logfile, "(%d)+ sto:%d pol:%d side:%d", rank, sto, mirror ? LEFT : RIGHT, XI->side);
+			StoreMessage(&m, XI, aux, &pos.h, sto, mirror ? LEFT : RIGHT);
 			ChannelMarkCreated(&m, XJ);
 			to_xi = 1;
 		}

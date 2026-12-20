@@ -21,9 +21,10 @@
 #               one file per rank: about 1 GB per 20 M cold edges) instead of only counting it
 # Variants (environment variables PELCR_AGG_* and PELCR_PLACE*):
 #   old      the behaviour before 20 December: LightProcess7, timeouts of 60 local actions per destination
-#            checked at every action on all the destinations, every buffer sent at the end of a batch
-#   default  no variable: the defaults of the build (from 20 December LightProcess9 and scan16; with the
-#            patch on an older HEAD, the old behaviour)
+#            checked at every action on all the destinations, every buffer sent at the end of a batch, the
+#            new nodes oriented by the order of arrival (PELCR_MIRROR=0)
+#   default  no variable: the defaults of the build (from 20 December LightProcess9, scan16 and
+#            PELCR_MIRROR=3; with the patch on an older HEAD, the old behaviour)
 #   scan16, wait and tickp keep the old placement (PELCR_PLACE=0), as measured on 19 December:
 #   scan16   the timeouts checked every 16 actions instead of at every action (scan<k>: every k actions)
 #   wait     scan16, and at the end of a batch a buffer is sent only if no local work is left
@@ -33,9 +34,10 @@
 #            (here if one is here), unless the round-robin rank of LightProcess7 is known to have less
 #            than half of the local load (PELCR_PLACE=5, PELCR_PLACE_RATIO=50): fewer edges between ranks
 #   placetickp  place and tickp together
-#   mirror<k>   the defaults and PELCR_MIRROR=k, the orientation of the new nodes (2026-12-20,
-#               scripts/patches/orientamento.patch, applied when it is not in the sources): 1 every
-#               new node mirrored, 2 at random (PELCR_MIRROR_SEED), 3 by the sides of the node of the fire
+#   mirror<k>   the defaults and PELCR_MIRROR=k, the orientation of the new nodes (2026-12-20, in the
+#               sources with 3 as default; scripts/patches/orientamento.patch on an older HEAD): 0 by
+#               the order of arrival, 1 every new node mirrored, 2 at random (PELCR_MIRROR_SEED), 3 by
+#               the sides of the node of the fire
 #   oldmirror<k> old and PELCR_MIRROR=k
 #   onepref<k>  the defaults and PELCR_ONEPREF=k (same patch): which edge the optimization of one removes
 #               when both residuals are one; 1 XJ, 2 the edge on the RIGHT of the node of the fire
@@ -51,7 +53,7 @@ export PELCR_REV=${PELCR_REV:-1} PELCR_COLD_SINK=count
 variants=${VARIANTS:-old default tickp placetickp}
 envof() {
 	case $1 in
-	old) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=1" ;;
+	old) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=1 PELCR_MIRROR=0" ;;
 	default) echo "" ;;
 	scan[0-9]*) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=${1#scan}" ;;
 	wait) echo "PELCR_PLACE=0 PELCR_AGG_SCAN=16 PELCR_AGG_FLUSH=0" ;;
