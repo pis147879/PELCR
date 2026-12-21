@@ -57,6 +57,14 @@ canvas.g.drag { cursor: grabbing; }
 .done { color: var(--mute); font-style: italic; }
 .sel { margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
 .sel table { border-collapse: collapse; }
+.phead .t .rt { display: flex; gap: 10px; align-items: baseline; }
+button.rb { font: inherit; font-size: 12px; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 2px 8px; color: var(--ink); cursor: pointer; }
+button.rb:hover { border-color: #9aa5b1; }
+.rbbox { padding: 6px 8px; background: #eef5ec; border-left: 3px solid var(--new); border-radius: 4px; margin-bottom: 6px; }
+.rbbox .term { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12px; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; margin: 3px 0; }
+.rbbox button { font: inherit; font-size: 11.5px; border: 1px solid var(--line); background: #fff; border-radius: 5px; padding: 1px 7px; cursor: pointer; margin-left: 6px; }
+.rbbox.old { background: #f1f3f5; border-left-color: #c3cbd3; }
+.rbbox.err { background: #fdecec; border-left-color: #d23b3b; }
 .sel td { padding: 1px 8px 1px 0; vertical-align: top; }
 #legend { padding: 0 16px 10px; color: var(--mute); display: flex; gap: 16px; flex-wrap: wrap; align-items: center; }
 #legend svg { vertical-align: middle; }
@@ -106,12 +114,12 @@ canvas.g.drag { cursor: grabbing; }
 
 <div id="panels">
   <div class="panel A" id="pA">
-    <div class="phead"><div class="t"><span class="lab"></span><span class="stp"></span></div><div class="cnt"></div></div>
+    <div class="phead"><div class="t"><span class="lab"></span><span class="rt"><span class="stp"></span><button class="rb" title="Read-back del grafo di questo passo: la forma normale alla fine, prima un approssimante (⊥ dove non si è ancora osservato niente). Gira nel browser con Pyodide (Python in WebAssembly), che la prima volta si scarica (circa 10 MB).">read-back</button></span></div><div class="cnt"></div></div>
     <div class="gwrap"><canvas class="g"></canvas></div>
     <div class="pfoot"></div>
   </div>
   <div class="panel B" id="pB">
-    <div class="phead"><div class="t"><span class="lab"></span><span class="stp"></span></div><div class="cnt"></div></div>
+    <div class="phead"><div class="t"><span class="lab"></span><span class="rt"><span class="stp"></span><button class="rb" title="Read-back del grafo di questo passo: la forma normale alla fine, prima un approssimante (⊥ dove non si è ancora osservato niente). Gira nel browser con Pyodide (Python in WebAssembly), che la prima volta si scarica (circa 10 MB).">read-back</button></span></div><div class="cnt"></div></div>
     <div class="gwrap"><canvas class="g"></canvas></div>
     <div class="pfoot"></div>
   </div>
@@ -503,6 +511,7 @@ function drawInfo(ri) {
   P.querySelector('.cnt').innerHTML = names.map((nm, k) => `<span>${nm} <b>${c[k]}</b>${c[k] > pc[k] ? `<span class="d">+${c[k] - pc[k]}</span>` : ''}</span>`).join('')
     + `<span>nodi <b>${hot}</b> caldi, <b>${cold}</b> freddi</span><span>archi <b>${st.e.size}</b> (${plus} attivi)</span><span>coda <b>${st.q.size}</b></span>`;
   const f = [];
+  if (r.rb) f.push(rbBox(ri, r, s));
   if (r.M[s] >= 0) f.push(`<div class="msg">${describeMsg(r, r.Q[r.M[s]], true)}</div>`);
   else f.push(`<div class="msg none">passo 0: il grafo iniziale è ancora tutto in coda</div>`);
   const ev = r.EV[s];
@@ -510,6 +519,92 @@ function drawInfo(ri) {
   else if (r.M[s] >= 0) f.push('<div class="done">nessuna composizione</div>');
   if (selected != null) f.push(selInfo(r, st, selected));
   P.querySelector('.pfoot').innerHTML = f.join('');
+  const b = P.querySelector('.rbbox button.stop'); if (b) b.onclick = stopReadback;
+  const cp = P.querySelector('.rbbox button.copy'); if (cp) cp.onclick = () => { try { navigator.clipboard.writeText(r.rb.res.nf + '\n' + r.rb.res.lean); cp.textContent = 'copiato'; } catch (e) { cp.textContent = 'non copiato'; } };
+}
+
+// ---- read-back of the graph of a step: the Python of agents/readback, run in the browser by Pyodide ----------
+const PYO = new URLSearchParams(location.search).get('pyodide') || 'https://cdn.jsdelivr.net/pyodide/v0.26.2/full/';
+const RB_LIMIT = 20000;
+const PY_INIT = [
+  'import sys, json',
+  'sys.setrecursionlimit(20000)',
+  "sys.path.insert(0, '/rb/agents/readback')",
+  'import pelcr_c_readback as C',
+  'def rb(js, partial, limit):',
+  "    open('/tmp/d.json', 'w').write(js)",
+  "    d, obs, term, an = C.readback_file('/tmp/d.json', partial)",
+  '    s = C.R.term_string(term)',
+  '    l = C.lean_string(term)',
+  "    return json.dumps({'paths': sum(obs.values()), 'nf': s[:limit], 'nflen': len(s), 'lean': l[:limit],",
+  "                       'leanlen': len(l), 'anom': {str(k): v for k, v in dict(an).items()}})"].join('\n');
+const WORKER_SRC = `
+self.onmessage = async (ev) => {
+  const m = ev.data;
+  try {
+    if (!self.py) {
+      postMessage({status: 'carico Python nel browser (Pyodide, circa 10 MB, solo la prima volta)…'});
+      try { importScripts(m.base + 'pyodide.js'); }
+      catch (e) { throw new Error('Pyodide non si carica da ' + m.base + ' (serve la rete)'); }
+      self.py = await loadPyodide({indexURL: m.base});
+      for (const [p, src] of Object.entries(m.files)) {
+        let d = '';
+        for (const x of ('rb/' + p).split('/').slice(0, -1)) { d += '/' + x; try { self.py.FS.mkdir(d); } catch (e) {} }
+        self.py.FS.writeFile('/rb/' + p, src);
+      }
+      self.py.runPython(m.init);
+    }
+    postMessage({status: 'calcolo del read-back…'});
+    const f = self.py.globals.get('rb');
+    const out = f(m.json, m.partial, m.limit);
+    f.destroy();
+    postMessage({ok: JSON.parse(out)});
+  } catch (e) { postMessage({err: String(e && e.message || e)}); }
+};`;
+let rbWorker = null, rbBusy = null;
+const hasRB = DATA.py && Object.keys(DATA.py).length > 0;
+function dumpOf(r, s, st) {
+  return JSON.stringify({format: 'pelcr-dump-1', rank: 0, size: 1, principal: 'n' + r.P[s], LEFT: 1, RIGHT: 0, stats: {},
+    free: (r.F || []).filter(f => f[0]).map(([id, name]) => ({id: 'n' + id, name})),
+    nodes: [...st.n.values()].map(n => ({id: 'n' + n[0], part: n[1] ? 'cold' : 'hot', sto: n[1] ? 0 : 1, eot: [n[2], n[3]]})),
+    // as read_back.c: every edge of the graph but the ADDREV kept by a node (REVSIGN); the queue is not in it
+    edges: [...st.e].map(i => r.E[i]).filter(e => e[5] !== 2).map(e => ({target: 'n' + e[0], target_side: e[1],
+      source: 'n' + e[2], source_side: e[3], sign: e[5], sto: 0, rankpuit: 0, creator: 0, weight: r.W[e[4]]}))});
+}
+function readback(ri) {
+  const r = runs[ri], s = stepOf(ri), st = stateAt(r, s);
+  if (rbBusy != null) return;
+  if (!r.P || !r.P[s]) { r.rb = {s, msg: 'a questo passo la radice del termine non è ancora nel grafo: niente da leggere'}; drawInfo(ri); return; }
+  let hot = false; for (const n of st.n.values()) if (!n[1]) { hot = true; break; }
+  const partial = hot || st.q.size > 0;          // the graph is final only with no hot node and nothing in the queue
+  r.rb = {s, partial, status: 'preparo il grafo…'};
+  drawInfo(ri);
+  if (!rbWorker) rbWorker = new Worker(URL.createObjectURL(new Blob([WORKER_SRC], {type: 'text/javascript'})));
+  rbBusy = ri;
+  rbWorker.onmessage = ev => {
+    const d = ev.data, q = runs[rbBusy];
+    if (!q) return;
+    if (d.status) q.rb.status = d.status;
+    else { q.rb.status = null; if (d.ok) q.rb.res = d.ok; else q.rb.err = d.err; const k = rbBusy; rbBusy = null; drawInfo(k); return; }
+    drawInfo(rbBusy);
+  };
+  rbWorker.postMessage({base: PYO, files: DATA.py, init: PY_INIT, json: dumpOf(r, s, st), partial, limit: RB_LIMIT});
+}
+function stopReadback() {
+  if (rbWorker) { rbWorker.terminate(); rbWorker = null; }
+  if (rbBusy != null) { const r = runs[rbBusy]; r.rb.status = null; r.rb.err = 'interrotto (la prossima volta Python si ricarica)'; const k = rbBusy; rbBusy = null; drawInfo(k); }
+}
+function rbBox(ri, r, s) {
+  const b = r.rb, here = b.s === s;
+  const head = `<b>Read-back</b> del passo ${b.s}` + (here ? '' : ' (non è il passo mostrato: premi read-back per questo)');
+  if (b.msg) return `<div class="rbbox old">${head}: ${esc(b.msg)}</div>`;
+  if (b.status) return `<div class="rbbox old">${head}: ${esc(b.status)}<button class="stop">interrompi</button></div>`;
+  if (b.err) return `<div class="rbbox err">${head}: ${esc(b.err)}</div>`;
+  const x = b.res, lam = t => t.replace(/\\/g, 'λ').replace(/_\|_/g, '⊥');
+  const more = (n, k) => n > k ? ` <span class="done">(${n.toLocaleString('it-IT')} caratteri, qui i primi ${k.toLocaleString('it-IT')})</span>` : '';
+  return `<div class="rbbox${here ? '' : ' old'}">${head}, ${b.partial ? 'approssimante (⊥ dove non si è ancora osservato niente)' : 'forma normale'}; `
+    + `${x.paths.toLocaleString('it-IT')} cammini osservati${Object.keys(x.anom).length ? ', anomalie: ' + esc(JSON.stringify(x.anom)) : ''}<button class="copy">copia</button>`
+    + `<div class="term">${esc(lam(x.nf))}${more(x.nflen, RB_LIMIT)}</div><div class="term">Lean: ${esc(x.lean)}${more(x.leanlen, RB_LIMIT)}</div></div>`;
 }
 
 function describeMsg(r, m, bold) {
@@ -784,7 +879,8 @@ $('legend').innerHTML = [
 drawChart();
 fitStep();
 render();
-window.__pelcrViewer = {go, get step() { return step; }, runs, get view() { return view; }};
+panels.forEach((P, ri) => { const b = P.querySelector('button.rb'); if (!hasRB || ri >= NR || !runs[ri].P) b.style.display = 'none'; else b.onclick = () => readback(ri); });
+window.__pelcrViewer = {go, get step() { return step; }, runs, get view() { return view; }, readback};
 }
 if (EMBEDDED) boot(EMBEDDED);
 else fetch('data.json').then(r => { if (!r.ok) throw new Error(r.status); return r.json(); }).then(boot)

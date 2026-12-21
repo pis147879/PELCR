@@ -1,5 +1,5 @@
 diff --git a/combustion.c b/combustion.c
-index a7d0e6d..9baacb2 100644
+index a7d0e6d..1baeda3 100644
 --- a/combustion.c
 +++ b/combustion.c
 @@ -36,6 +36,10 @@
@@ -13,7 +13,7 @@ index a7d0e6d..9baacb2 100644
  /* Aggregation of the messages toward the other ranks (2026-12-19). The timeouts of the buffers are
     advanced and checked every agg_scan actions (PELCR_AGG_SCAN, default 16) instead of at every action:
     the check walks all the destinations, so it cost O(ranks) per action; PELCR_AGG_SCAN=1 is the old
-@@ -872,6 +876,177 @@ DischargeSide(edge *P) {
+@@ -872,6 +876,196 @@ DischargeSide(edge *P) {
  		}
  }
  
@@ -67,6 +67,16 @@ index a7d0e6d..9baacb2 100644
 +	lv_bk_key[lv_bk_n] = key;
 +	lv_bk_id[lv_bk_n] = 0;
 +	return &lv_bk_id[lv_bk_n++];
++}
++
++/* the number of a node of the constructor already numbered, 0 if not yet (no number is given here) */
++static long
++lv_bk_find(unsigned long key) {
++	int i;
++	for (i = 0; i < lv_bk_n; i++)
++		if (lv_bk_key[i] == key)
++			return lv_bk_id[i];
++	return 0;
 +}
 +
 +void
@@ -152,8 +162,17 @@ index a7d0e6d..9baacb2 100644
 +	}
 +	if (!lv_on)
 +		return;
-+	fprintf(lv_f, "{\"s\":%ld,\"c\":[%ld,%ld,%ld,%ld,%ld],\"m\":", lv_step++, edge_compositions, fires,
-+	        one_optimizations, rev_sent, rev_applied);
++	/* p: the root (principal, 0 until the first message reaches it) and f: the free variables, for the
++	   read-back of the graph of a step (agents/visore/viewer.html) */
++	fprintf(lv_f, "{\"s\":%ld,\"c\":[%ld,%ld,%ld,%ld,%ld],\"p\":%ld,", lv_step++, edge_compositions, fires,
++	        one_optimizations, rev_sent, rev_applied, (principal != NULL) ? principal->lvid : 0L);
++	if (nfreevars > 0) {
++		fprintf(lv_f, "\"f\":[");
++		for (k = 0; k < nfreevars; k++)
++			fprintf(lv_f, "%s[%ld,\"%s\"]", (k > 0) ? "," : "", lv_bk_find((unsigned long)freevar_key[k]), freevar_name[k]);
++		fprintf(lv_f, "],");
++	}
++	fprintf(lv_f, "\"m\":");
 +	if (msg)
 +		lv_msg(lv_f, msg, 0);
 +	else
@@ -191,7 +210,7 @@ index a7d0e6d..9baacb2 100644
  /* The orientation of the node created by a fire (PELCR_MIRROR).  The product is symmetric (b^* a is
     the adjoint of a^* b): the two sides of the new node can be exchanged and the reduction is the same,
     but ADDREV contracts only the unary edges that leave their node on the LEFT (rev.c), so the side on
-@@ -999,6 +1174,8 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+@@ -999,6 +1193,8 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
  		if (local_family_reductions > n->families)
  			n->families = local_family_reductions;
  
@@ -200,7 +219,7 @@ index a7d0e6d..9baacb2 100644
  		if (!outp) {
  			TRACING fprintf(logfile, "NULL(%d)\n", outp);
  			failed_compositions++;
-@@ -1020,6 +1197,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+@@ -1020,6 +1216,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
  			}
  
  			one_optimizations++;
@@ -208,7 +227,7 @@ index a7d0e6d..9baacb2 100644
  			if ((outp == 40) || (outp == 42)) {
  				TRACING fprintf(logfile, "\n\t\t CAMBIO DI POLARITA' da %d ", XJ->side);
  				XJ->side = !XJ->side;
-@@ -1037,6 +1215,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+@@ -1037,6 +1234,7 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
  				fprintf(logfile, "(%d)+", rank);
  			}
  			one_optimizations++;
@@ -216,7 +235,7 @@ index a7d0e6d..9baacb2 100644
  			if ((outp == 40) || (outp == 42)) {
  				TRACING fprintf(logfile, "\n\t\t CAMBIO DI POLARITA' da %d", XI->side);
  				XI->side = !XI->side;
-@@ -1075,6 +1254,10 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
+@@ -1075,6 +1273,10 @@ NodeCombustion(node *n, int polarity, int closing, int done) {
  			/*DEBUG Print(G,edge_compositions);*/
  			SendCreateNewNode(proc, sto, aux);
  			mirror = MirrorNewNode(sto, polarity);
@@ -227,7 +246,7 @@ index a7d0e6d..9baacb2 100644
  			TRACING fprintf(logfile, "(%d)- sto:%d pol:%d side:%d\n", rank, sto, mirror ? RIGHT : LEFT, XJ->side);
  			StoreMessage(&m, XJ, aux, &neg.h, sto, mirror ? RIGHT : LEFT);
  			ChannelMarkCreated(&m, XI); /* the other edge of the new node goes to the source of XI */
-@@ -1127,6 +1310,7 @@ EdgeArrival(node *n, struct messaggio *msg) {
+@@ -1127,6 +1329,7 @@ EdgeArrival(node *n, struct messaggio *msg) {
  /* an EOT_TAG on the side side of n */
  void
  EotArrival(node *n, int side) {
@@ -235,7 +254,7 @@ index a7d0e6d..9baacb2 100644
  	if (side == LEFT)
  		n->left.eot++;
  	else
-@@ -1401,6 +1585,7 @@ FunInteraction() {
+@@ -1401,6 +1604,7 @@ FunInteraction() {
  	if (die_stop) /* stopped by -fires: nothing is processed any more, the buffers are still sent below */
  		DropPendingMessages();
  
@@ -243,7 +262,7 @@ index a7d0e6d..9baacb2 100644
  	while ((pending_actions > 0) && (batch_processed_actions < CHECKTICKS)) {
  
  		lidle = idle;
-@@ -1524,6 +1709,7 @@ FunInteraction() {
+@@ -1524,6 +1728,7 @@ FunInteraction() {
  					/*  time(&finaltime); */
  				} break;
  			} /* END OF SWITCH */

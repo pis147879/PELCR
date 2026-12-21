@@ -34,6 +34,20 @@ passo 51 n13 fa due fire e i nodi nuovi n47 e n48 escono rovesciati in B. Primo 
   modo 3 circa un minuto, pagina di 6 MB. Un dump tiene il grafo intero a ogni passo (dd3 con
   `PELCR_MIRROR=0`: 2 GB): per termini più grandi conviene `FIRES`.
 
+## Read-back di un passo
+
+Il bottone "read-back" di ogni pannello legge il termine dal grafo del passo mostrato: alla fine la forma
+normale, prima un approssimante (⊥ dove non si è ancora osservato niente), anche nella sintassi di Lean, con il
+numero di cammini osservati. È lo stesso codice di `make nf` (`agents/readback/pelcr_c_readback.py` con il
+decoder in `agents/readback/vendor`), che `build_viewer.py` mette nella pagina; nel browser lo esegue Pyodide
+(Python in WebAssembly, v0.26.2 da cdn.jsdelivr.net: circa 10 MB la prima volta, poi dalla cache), in un worker
+che si può interrompere. Serve la rete; `?pyodide=<url>` nell'indirizzo della pagina sceglie un'altra copia di
+Pyodide. Il grafo passato al decoder è quello che scriverebbe `read_back.c`: tutti i nodi e gli archi del
+passo, tranne gli ADDREV tenuti dai nodi; la coda no. Per questo il dump ha, a ogni passo, la radice (`"p"`,
+0 finché il primo messaggio non la raggiunge) e le variabili libere (`"f"`). Nel cloud (2026-12-21): dd2 dà
+alla fine la stessa forma normale di `make nf` in entrambe le run, `fun x => f (g x) x` pure; a metà dd2 è ⊥
+con i cammini osservati che crescono (modo 3: 2 al passo 550, 10 al 680, 18 al 700 e già la forma normale).
+
 ## File
 
 - `visore.patch`: il dump per passo. Solo per il visore, non va nei sorgenti; funziona a 1 rank.
@@ -73,6 +87,7 @@ dd3 con `PELCR_MIRROR=3`: `PELCR_REV=1 PELCR_STEPDUMP=/tmp/dd3-m3.jsonl make run
 ## Formato del dump: una riga JSON per passo
 
     {"s": passo, "c": [composizioni, fires, ottimizzazioni dell'uno, ADDREV inviati, pesi cambiati da ADDREV],
+     "p": la radice (0 finché il primo messaggio non la raggiunge), "f": [[id, nome], ...] (solo con variabili libere),
      "m": messaggio trattato nel passo (null al passo 0),
      "n": [[id, freddo, eot sinistro, eot destro], ...],
      "e": [[bersaglio, lato bersaglio, sorgente, lato sorgente, peso, segno, revkeep], ...],

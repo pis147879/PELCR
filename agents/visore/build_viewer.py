@@ -275,7 +275,8 @@ def pack_grande(path, label):
         if t not in Qi:
             Qi[t] = len(Q); Q.append([t[0], t[1], t[2], t[3], t[4], t[5], t[6], wi(t[7]), t[8]])
         return Qi[t]
-    C, M, EV, D, K = [], [], [], [], []
+    C, M, EV, D, K, P = [], [], [], [], [], []
+    F = []
     pe, pq, pn = set(), set(), {}
     for s, st in enumerate(stream(path)):
         cnt = {}; es = set()
@@ -288,6 +289,9 @@ def pack_grande(path, label):
             qs.add(qi(t + (cnt[t],)))
         ns = {n[0]: n for n in st['n']}
         C.extend(st['c'])
+        P.append(st.get('p', 0))          # the root (0 until the first message reaches it)
+        if st.get('f'):
+            F = st['f']                   # the free variables: [id, name]
         M.append(qi(tuple(st['m']) + (0,)) if st['m'] else -1)
         EV.append([ita(x) for x in st['ev']])
         D.append([sorted(es - pe), sorted(pe - es), sorted(qs - pq), sorted(pq - qs),
@@ -295,7 +299,8 @@ def pack_grande(path, label):
         if s % KF == 0:
             K.append({'s': s, 'e': sorted(es), 'q': sorted(qs), 'n': list(ns.values())})
         pe, pq, pn = es, qs, ns
-    return {'label': label, 'W': W, 'E': E, 'Q': Q, 'C': C, 'M': M, 'EV': EV, 'D': D, 'K': K, 'KF': KF}
+    return {'label': label, 'W': W, 'E': E, 'Q': Q, 'C': C, 'M': M, 'EV': EV, 'D': D, 'K': K, 'KF': KF,
+            'P': P if any(P) else None, 'F': F}
 
 def first_difference(pa, pb):
     for i, (a, b) in enumerate(zip(stream(pa), stream(pb))):
@@ -303,9 +308,26 @@ def first_difference(pa, pb):
             return i
     return None
 
+def readback_sources():
+    """the Python of the read-back (agents/readback with its vendored decoder), for the button of the page
+    that reads back the graph of a step in the browser (Pyodide); {} if not found"""
+    import os
+    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    rb = os.path.join(root, 'agents', 'readback')
+    files = {}
+    if not os.path.isfile(os.path.join(rb, 'pelcr_c_readback.py')):
+        return files
+    files['agents/readback/pelcr_c_readback.py'] = open(os.path.join(rb, 'pelcr_c_readback.py')).read()
+    for d, _, names in os.walk(os.path.join(rb, 'vendor')):
+        for n in sorted(names):
+            if n.endswith('.py'):
+                full = os.path.join(d, n)
+                files[os.path.relpath(full, root)] = open(full).read()
+    return files
+
 def main_grande(out, title, args):
     import os
-    data = {'title': title, 'runs': [], 'first': None}
+    data = {'title': title, 'runs': [], 'first': None, 'py': readback_sources()}
     paths = [args[k] for k in range(0, len(args), 2)]
     if len(paths) == 2:
         data['first'] = first_difference(*paths)
