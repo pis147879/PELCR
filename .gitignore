@@ -46,3 +46,6 @@ __pycache__/
 
 # Keep scripts under version control
 !scripts/
+/lean.yy.c
+/lean.tab.c
+/lean.tab.h

@@ -50,6 +50,7 @@
 //#include "lambdastar.h"
 //#include "buildgraph.h"
 #include "var.h"
+#include "lean.h"
 int yylex();
 int yyerror(char *s);
 %}
@@ -65,6 +66,7 @@ int yyerror(char *s);
 %token <intero> HELP TRACEF VERBOSEF USELIB QUIT WRITE SETDIR SETLOOPS SETFIRES STATUS SYMBOL REC DEF IF THEN ELSE GMLGRAPH
 %token <number> NL EQ LAMBDA 
 %token <string> OP1 OP2 ID LOP1 LOP2 NUM BOOLEAN F1ARG F2ARG XFUNCTION LET INN PATH XCALL
+%token LEANFILE
 
 %type <grafo> lterm 
 %type <intero> stmt
@@ -123,6 +125,13 @@ line: lterm NL {
                       };
 		    printf("\n PELCR 10.0> "); fflush(stdout);
         }
+| LEANFILE {
+		      /* a file in the syntax of Lean 4 (h/lean.h): its next #reduce or #eval is the
+		         term, or at its end the input goes on here */
+		      int s = LeanParse();
+		      if (s != LEAN_EOF)
+		          return s;
+		    }
 | error {
 			yyerrok;
 			printf("\n PELCR 10.0 > ");

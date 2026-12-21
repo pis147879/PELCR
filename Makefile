@@ -3,9 +3,9 @@ include Makefile.head
 ################ common part
 
 BUILDDIR    = build
-OBJECTS     = $(BUILDDIR)/parser.tab.o $(BUILDDIR)/lex.yy.o $(BUILDDIR)/read_back.o $(BUILDDIR)/dvm.o $(BUILDDIR)/io.o $(BUILDDIR)/graph.o $(BUILDDIR)/symbolic.o $(BUILDDIR)/weight.o $(BUILDDIR)/message.o $(BUILDDIR)/rev.o $(BUILDDIR)/channel.o $(BUILDDIR)/coldsink.o $(BUILDDIR)/distribution.o $(BUILDDIR)/print.o $(BUILDDIR)/main.o $(BUILDDIR)/buildgraph.o $(BUILDDIR)/combustion.o $(BUILDDIR)/globals.o
-PARSERSRC = lex.yy.c parser.tab.c
-SRCS      = lex.yy.c parser.tab.c $(COMPILINGRDIR)read_back.c $(COMPILINGRDIR)dvm.c  $(COMPILINGRDIR)io.c $(COMPILINGRDIR)graph.c $(COMPILINGRDIR)symbolic.c $(COMPILINGRDIR)weight.c $(COMPILINGRDIR)message.c $(COMPILINGRDIR)rev.c $(COMPILINGRDIR)channel.c $(COMPILINGRDIR)coldsink.c $(COMPILINGRDIR)distribution.c $(COMPILINGRDIR)print.c $(COMPILINGRDIR)main.c $(COMPILINGRDIR)buildgraph.c $(COMPILINGRDIR)combustion.c $(COMPILINGRDIR)globals.c
+OBJECTS     = $(BUILDDIR)/parser.tab.o $(BUILDDIR)/lex.yy.o $(BUILDDIR)/lean.tab.o $(BUILDDIR)/lean.yy.o $(BUILDDIR)/read_back.o $(BUILDDIR)/dvm.o $(BUILDDIR)/io.o $(BUILDDIR)/graph.o $(BUILDDIR)/symbolic.o $(BUILDDIR)/weight.o $(BUILDDIR)/message.o $(BUILDDIR)/rev.o $(BUILDDIR)/channel.o $(BUILDDIR)/coldsink.o $(BUILDDIR)/distribution.o $(BUILDDIR)/print.o $(BUILDDIR)/main.o $(BUILDDIR)/buildgraph.o $(BUILDDIR)/combustion.o $(BUILDDIR)/globals.o
+PARSERSRC = lex.yy.c parser.tab.c lean.tab.c lean.yy.c
+SRCS      = lex.yy.c parser.tab.c lean.tab.c lean.yy.c $(COMPILINGRDIR)read_back.c $(COMPILINGRDIR)dvm.c  $(COMPILINGRDIR)io.c $(COMPILINGRDIR)graph.c $(COMPILINGRDIR)symbolic.c $(COMPILINGRDIR)weight.c $(COMPILINGRDIR)message.c $(COMPILINGRDIR)rev.c $(COMPILINGRDIR)channel.c $(COMPILINGRDIR)coldsink.c $(COMPILINGRDIR)distribution.c $(COMPILINGRDIR)print.c $(COMPILINGRDIR)main.c $(COMPILINGRDIR)buildgraph.c $(COMPILINGRDIR)combustion.c $(COMPILINGRDIR)globals.c
 
 GMLDIR      = GML
 LOGDIR      = LOGS
@@ -79,7 +79,7 @@ CFLAGS    =$(ARCHFLAGS) $(OPTFLAGS)
 CCFLAGS   = $(CFLAGS)
 FFLAGS    = $(OPTFLAGS)
 
-.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd run nf bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
+.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd test-lean run nf bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
 
 default: gcombustion ffi
 
@@ -91,20 +91,28 @@ lex.yy.c: $(COMPILINGRDIR)les.fl
 parser.tab.c: $(COMPILINGRDIR)parser.y
 	$(YACC) -d -v $(COMPILINGRDIR)parser.y -b parser
 
+# the Lean frontend (h/lean.h): a second lexer and parser, prefix lean (leanlex, leanparse: the defines
+# are in lean.y).  lean.tab.h is a target too: a lean.tab.c without its header is made again.
+lean.tab.c lean.tab.h: $(COMPILINGRDIR)lean.y
+	$(YACC) -d $(COMPILINGRDIR)lean.y -b lean
+
+lean.yy.c: $(COMPILINGRDIR)lean.fl
+	$(LEX) $(COMPILINGRDIR)lean.fl
+
 $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
 
 # a compilation error stops the build (the objects of an older build are not linked)
-objects: $(BUILDDIR) $(SRCS)
+objects: $(BUILDDIR) $(SRCS) lean.tab.h
 	$(CC) $(CFLAGS) $(OSFLAGS) -c $(SRCS)
 	mv *.o $(BUILDDIR)/
-	-mv lex.yy.c parser.tab.* $(BUILDDIR)/ 2>/dev/null
+	-mv lex.yy.c parser.tab.* lean.yy.c lean.tab.* $(BUILDDIR)/ 2>/dev/null
 
 gcombustion: parser.tab.c objects
 	$(CLINKER) $(ARCHFLAGS) $(OPTFLAGS) $(OSFLAG) -o $(BUILDDIR)/$(EXECS) $(OBJECTS) $(LIB_PATH) $(LIB_LIST)
 
 # the executable, rebuilt only when a source changed (used by run and nf)
-$(BUILDDIR)/$(EXECS): $(filter-out lex.yy.c parser.tab.c,$(wildcard *.c)) $(wildcard h/*.h) parser.y les.fl
+$(BUILDDIR)/$(EXECS): $(filter-out lex.yy.c parser.tab.c lean.yy.c lean.tab.c,$(wildcard *.c)) $(wildcard h/*.h) parser.y les.fl lean.y lean.fl
 	$(MAKE) gcombustion
 
 ffi: $(FFI_TARGETS)
@@ -206,6 +214,9 @@ serve: $(BUILDDIR)/$(EXECS)
 # Run one term with the C machine only, no Python:
 #   make run FILE=nd/two-ab.plcr                     a file (in $(PEXDIR), or a path from here)
 #   make run EXPR='(\f.\x.(f)(f)x)[a + b]'           a term (EXPR: TERM is the type of the terminal)
+#   make run FILE=lean/two-ab.lean                   a file in the syntax of Lean 4 (h/lean.h): its
+#                                                    #reduce and #eval are the terms
+#   make run LEANEXPR='(fun f x => f (f x)) (choice a b)'   a term in the syntax of Lean 4
 #   make run FILE=nd/delta-I-delta.plcr FIRES=3000   stop after 3000 compositions
 #   make run FILE=dd4.plcr NP=16                     16 MPI ranks (mpirun; MPIRUNFLAGS=--oversubscribe
 #                                                    if the machine has fewer cores)
@@ -217,7 +228,10 @@ serve: $(BUILDDIR)/$(EXECS)
 # the ND-PELCR article (Python, agents/readback/pelcr_c_readback.py).
 RUNDIR  ?= $(OUTDIR)/run
 FIRES   ?= 0
-RUNNAME  = $(if $(strip $(EXPR)),term,$(basename $(notdir $(FILE))))
+RUNNAME  = $(if $(strip $(EXPR)$(LEANEXPR)),term,$(basename $(notdir $(FILE))))
+# a Lean file (h/lean.h): at its end the input of PELCR goes on, so it needs a #quit after the #open
+RUNLEAN  = $(if $(or $(filter %.lean,$(FILE)),$(strip $(LEANEXPR))),x)
+RUNQUIT  = $(if $(RUNLEAN),\043quit ;\n)
 RUNFIRES = $(if $(filter-out 0,$(FIRES)),-fires $(FIRES))
 RUNNP    = $(if $(strip $(NP)),$(strip $(NP)),1)
 RUNMPI   = $(if $(strip $(BACKEND)),,$(if $(filter-out 1,$(RUNNP)),$(MPIR_HOME)/bin/mpirun $(MPIRUNFLAGS) -np $(RUNNP)))
@@ -226,18 +240,20 @@ RUNFRONT = $(if $(strip $(BACKEND)),-frontend $(BACKEND))
 RUNRANKS = $(if $(strip $(BACKEND)),1,$(RUNNP))
 
 run: $(BUILDDIR)/$(EXECS)
-	@if [ -z "$(strip $(FILE)$(EXPR))" ]; then \
-	  printf '%s\n' "usage: make run FILE=nd/two-ab.plcr   or   make run EXPR='(\f.\x.(f)(f)x)[a + b]'   [FIRES=N] [NP=N] [BACKEND=host:port]"; exit 2; fi
+	@if [ -z "$(strip $(FILE)$(EXPR)$(LEANEXPR))" ]; then \
+	  printf '%s\n' "usage: make run FILE=nd/two-ab.plcr   or   make run EXPR='(\f.\x.(f)(f)x)[a + b]'   or   make run LEANEXPR='(fun f x => f (f x)) (choice a b)'   [FIRES=N] [NP=N] [BACKEND=host:port]"; exit 2; fi
 	@if [ -n "$(strip $(BACKEND))" ] && [ "$(FIRES)" != "0" ]; then echo "make run: FIRES is not available through a backend"; exit 2; fi
 	@mkdir -p $(LOGDIR) $(RUNDIR)
 	@if [ -n '$(strip $(EXPR))' ]; then \
 	  printf '%s ;\n\043quit ;\n' '$(EXPR)' > $(RUNDIR)/term.plcr; dir=$(RUNDIR); file=term.plcr; \
+	elif [ -n '$(strip $(LEANEXPR))' ]; then \
+	  printf '\043reduce %s\n' '$(LEANEXPR)' > $(RUNDIR)/term.lean; dir=$(RUNDIR); file=term.lean; \
 	elif [ -f '$(FILE)' ]; then dir=$$(dirname '$(FILE)'); file=$$(basename '$(FILE)'); \
 	elif [ -f '$(PEXDIR)/$(FILE)' ]; then dir=$(PEXDIR); file='$(FILE)'; \
 	else echo "$(FILE): not found (neither here nor in $(PEXDIR))"; exit 2; fi; \
 	rm -f $(RUNDIR)/$(RUNNAME).json $(RUNDIR)/$(RUNNAME).gml; \
 	t0=$$($(NOW)); \
-	printf '\043setdir "%s" ; \043open "%s"\n' "$$dir" "$$file" | \
+	printf '\043setdir "%s" ; \043open "%s"\n$(RUNQUIT)' "$$dir" "$$file" | \
 	  $(RUNMPI) $(BUILDDIR)/$(EXECS) -- -loop $(LOOP) $(RUNFIRES) $(RUNDUMP) $(RUNFRONT) > $(RUNDIR)/$(RUNNAME).log 2>&1; \
 	t1=$$($(NOW)); \
 	if [ -n "$(strip $(BACKEND))" ]; then \
@@ -262,7 +278,33 @@ run: $(BUILDDIR)/$(EXECS)
 nf:
 	@if [ $(RUNRANKS) -gt 1 ]; then echo "make nf: the read-back needs one rank (NP=1), or a backend (BACKEND=host:port, make serve)"; exit 2; fi
 	@$(MAKE) --no-print-directory run
-	@python3 agents/readback/pelcr_c_readback.py $(if $(filter-out 0,$(FIRES)),--partial) $(RUNDIR)/$(RUNNAME).json
+	@python3 agents/readback/pelcr_c_readback.py $(if $(filter-out 0,$(FIRES)),--partial) $(if $(RUNLEAN),--lean) $(RUNDIR)/$(RUNNAME).json
+
+# make test-lean [BACKEND=host:port]: every $(PEXDIR)/lean/<name>.lean against its twin in the PELCR
+# language ($(PEXDIR)/<name>.plcr, $(PEXDIR)/nd/<name>.plcr or $(PEXDIR)/lean/<name>.plcr): the same
+# normal form (make nf) and, on one rank without a backend, the same statistics (the two parsers build
+# the same initial graph).  LEANRUNONLY: terms whose normal form is too big for the read-back, compared
+# on the statistics only (make run), not through a backend.
+LEANRUNONLY ?= dd3 dd4
+LEANCMP      = $(if $(strip $(BACKEND)),normal form:,normal form:|final nodes|edge compositions|family reductions)
+
+test-lean: $(BUILDDIR)/$(EXECS)
+	@same=0; diff=0; \
+	for f in $(PEXDIR)/lean/*.lean; do \
+	  name=$$(basename $$f .lean); \
+	  if [ -f $(PEXDIR)/$$name.plcr ]; then twin=$$name.plcr; \
+	  elif [ -f $(PEXDIR)/nd/$$name.plcr ]; then twin=nd/$$name.plcr; \
+	  elif [ -f $(PEXDIR)/lean/$$name.plcr ]; then twin=lean/$$name.plcr; else continue; fi; \
+	  case " $(LEANRUNONLY) " in *" $$name "*) target=run;; *) target=nf;; esac; \
+	  if [ -n "$(strip $(BACKEND))" ] && [ $$target = run ]; then continue; fi; \
+	  a=$$($(MAKE) --no-print-directory $$target FILE=lean/$$name.lean 2>&1 | grep -a -E '$(LEANCMP)' | sed 's/^ *//'); \
+	  b=$$($(MAKE) --no-print-directory $$target FILE=$$twin 2>&1 | grep -a -E '$(LEANCMP)' | sed 's/^ *//'); \
+	  if [ -n "$$a" ] && [ "$$a" = "$$b" ]; then same=$$((same + 1)); \
+	    printf 'same  %-28s %-24s %s\n' lean/$$name.lean $$twin "$$(printf '%s\n' "$$a" | head -1 | cut -c1-70)"; \
+	  else diff=$$((diff + 1)); printf 'DIFF  %-28s %s\n' lean/$$name.lean $$twin; \
+	    printf '%s\n' "$$a" | sed 's/^/   lean: /'; printf '%s\n' "$$b" | sed 's/^/   plcr: /'; fi; \
+	done; \
+	echo "test-lean: $$same same, $$diff different"; [ $$diff -eq 0 ]
 
 # make bench TESTFILE=dd6.plcr NPS="1 16" LIMIT=3600
 # With PELCR_COLD_SINK=count in the environment the final graph (the cold nodes, about three quarters of

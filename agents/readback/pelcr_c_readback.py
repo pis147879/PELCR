@@ -217,14 +217,47 @@ def readback_file(path, partial=False):
     return d, obs, term, anomalies
 
 
+def lean_string(t):
+    """the term read back in the syntax of Lean 4 (the Lean frontend, h/lean.h): fun v0 v1 => v0 (v0 v1);
+    the choice [t + u] is choice t u, _|_ (nothing observed yet) is sorry"""
+    k = t[0]
+    if k == 'bot':
+        return 'sorry'
+    if k == 'var':
+        return t[1]
+    if k == 'lam':
+        names = []
+        while t[0] == 'lam':
+            names.append(t[1])
+            t = t[2]
+        return 'fun %s => %s' % (' '.join(names), lean_string(t))
+    if k == 'app':
+        args = []
+        while t[0] == 'app':
+            args.append(t[2])
+            t = t[1]
+        return ' '.join(lean_atom(a) for a in [t] + args[::-1])
+    return 'choice %s %s' % (lean_atom(t[1]), lean_atom(t[2]))
+
+
+def lean_atom(t):
+    s = lean_string(t)
+    return s if t[0] in ('var', 'bot') else '(' + s + ')'
+
+
 if __name__ == '__main__':
-    # pelcr_c_readback.py [--partial] dump.json ...   (--partial: a run stopped by -fires, approximant)
+    # pelcr_c_readback.py [--partial] [--lean] dump.json ...   (--partial: a run stopped by -fires,
+    # approximant; --lean: also in the syntax of Lean 4)
     partial = '--partial' in sys.argv[1:]
-    for p in [a for a in sys.argv[1:] if a != '--partial']:
+    lean = '--lean' in sys.argv[1:]
+    sys.setrecursionlimit(max(sys.getrecursionlimit(), 100000))
+    for p in [a for a in sys.argv[1:] if a not in ('--partial', '--lean')]:
         d, obs, term, an = readback_file(p, partial)
         print(p)
         print('   final graph: %d nodes, %d edges; %d observed paths'
               % (len(d['nodes']), len(d['edges']), sum(obs.values())))
         print('   %s: %s' % ('approximant' if partial else 'normal form', R.term_string(term)))
+        if lean:
+            print('   %s (Lean): %s' % ('approximant' if partial else 'normal form', lean_string(term)))
         if an:
             print('   anomalies: %s' % dict(an))

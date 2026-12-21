@@ -21,6 +21,7 @@
 #include <string.h>
 #include "mydefs.h"
 #include "gml_parser.h"
+#include "lean.h"
 //#include "var.h"
 
 #define MAX_INCLUDE_DEPTH 10
@@ -51,6 +52,11 @@ path (\")("."|"/"|{letter}|{digit})({letter}|{digit}|"/"|".")*(\")
 /* ANTO */
 
 %%
+%{
+	/* a Lean file opened by #open is being read by the Lean frontend (h/lean.h) */
+	if (LeanActive())
+		return LEANFILE;
+%}
 {ws}						{}
 "if"						{return(IF);}
 "then"						{return(THEN);}
@@ -152,6 +158,15 @@ path (\")("."|"/"|{letter}|{digit})({letter}|{digit}|"/"|".")*(\")
 <INCLCOMMENTS>.   ;   // ignore every other character while we are in this state
 
 <incl>{path}  {
+      if ( (yyleng > 7) && (strncmp(yytext + yyleng - 6, ".lean", 5) == 0) )
+      {
+        /* a file in the syntax of Lean 4: read by the Lean frontend (lean.fl, lean.y, h/lean.h) */
+        *(yytext + (yyleng-1)) = '\0';
+        sprintf(infile,"%s/%s",directoryname,yytext+1);
+        LeanOpen(infile);
+        BEGIN(INITIAL);
+        return LEANFILE;
+      }
       if ( include_stack_ptr >= MAX_INCLUDE_DEPTH )
       {
         fprintf( stderr, "Includes nested too deeply" );

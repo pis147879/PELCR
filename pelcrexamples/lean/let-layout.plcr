@@ -1,0 +1,5 @@
+/* lean/let-layout.lean nel linguaggio di PELCR */
+#def two = \f.\x.(f)(f)x ;
+#def pick = \b.[two + b] ;
+let d = \x.(x)x in let n = (pick)\f.\x.(f)x in (n)(d)\y.y ;
+#quit ;

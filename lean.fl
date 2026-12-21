@@ -1,0 +1,283 @@
+/* Lexical analyser of the Lean frontend of PELCR: terms in the syntax of Lean 4 (h/lean.h)
+
+ Copyright (C) 1997-2026 Marco Pedicini
+
+ This file is part of PELCR.
+
+ PELCR is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, either version 3 of the License, or
+ (at your option) any later version.
+
+ PELCR is distributed in the hope that it will be useful,
+ but WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ GNU General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with PELCR.  If not, see <http://www.gnu.org/licenses/>.  */
+
+/* Lean has no terminator after a command: a command ends where the next one starts.  The lexer
+   gives L_END before each command keyword (def, #reduce, #eval, #exit, a skipped command) that
+   follows a command, and at the end of the file, so that the parser can stop at a #reduce
+   without reading the next command.
+
+   Layout, only for let: `let x := t` followed by a line that starts at the column of the let
+   (or to its left) gives L_LETSEP before that line, as `;` would.  Lines are otherwise free.
+
+   Types are not read: after ':' the lexer skips everything up to ':=', '=>' or the bracket that
+   closes the binder, at depth 0, or up to a line that starts at column 0.  Commands outside the
+   fragment (import, open, universe, axiom, theorem, namespace, ...) are skipped up to the next
+   line that starts at column 0. */
+%{
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include "lean.h"
+#include "lean.tab.h"
+
+/* the semantic value of the Lean parser (lean.y: yylval is leanlval) */
+extern YYSTYPE leanlval;
+
+int lean_line = 1;
+const char *lean_hint = NULL;
+
+static int lean_active = 0;
+static char lean_path[1024];
+
+static int cmd_open = 0;       /* a command has started and has not had its L_END */
+static int lean_col = 0;       /* the column after the text read so far (characters) */
+static int tok_col = 0;        /* the column of the text just matched */
+static int line_has_token = 0; /* a token was given on this line */
+static int type_depth = 0;     /* brackets opened inside a type being skipped */
+static int comment_depth = 0, comment_return = 0;
+static int br_depth = 0, br_token = 0;
+
+/* the open lets: column of the keyword, and whether its := was read */
+#define LEAN_MAXLETS 1024
+static int let_col[LEAN_MAXLETS], let_assigned[LEAN_MAXLETS], let_top = 0;
+
+static void Copy(const char *text);
+
+/* columns count characters, not the bytes of UTF-8 */
+#define YY_USER_ACTION                                                          \
+	{                                                                       \
+		int i_;                                                         \
+		tok_col = lean_col;                                             \
+		for (i_ = 0; i_ < yyleng; i_++)                                 \
+			if (yytext[i_] == '\n') {                               \
+				lean_line++;                                    \
+				lean_col = 0;                                   \
+				line_has_token = 0;                             \
+			} else if (((unsigned char)yytext[i_] & 0xC0) != 0x80) \
+				lean_col++;                                     \
+	}
+
+/* the text just matched is read again by the next call */
+#define PUSHBACK()               \
+	do {                     \
+		lean_col = tok_col; \
+		yyless(0);       \
+	} while (0)
+
+/* a command keyword: first the end of the command before it */
+#define COMMAND_START()              \
+	do {                         \
+		if (cmd_open) {      \
+			cmd_open = 0; \
+			PUSHBACK();   \
+			return L_END; \
+		}                    \
+		let_top = 0;         \
+		line_has_token = 1;  \
+		lean_hint = NULL;    \
+	} while (0)
+
+/* a token of a term: the first of its line at the column of an open let ends the let's value */
+#define TOKEN()                                                                                 \
+	do {                                                                                    \
+		lean_hint = NULL;                                                               \
+		if (!line_has_token) {                                                          \
+			if (let_top > 0 && let_assigned[let_top - 1] && let_col[let_top - 1] >= tok_col) { \
+				let_top--;                                                      \
+				PUSHBACK();                                                     \
+				return L_LETSEP;                                                \
+			}                                                                       \
+			line_has_token = 1;                                                     \
+		}                                                                               \
+	} while (0)
+%}
+
+%option prefix="lean"
+%option outfile="lean.yy.c"
+%option noyywrap nounput noinput
+
+%x TYPEST SKIPCMD COMMENT BRST
+
+ws	[ \t\r\n]+
+idstart	[A-Za-z_]|[\xc3-\xcd][\x80-\xbf]|\xce[\x80-\x9f\xa1\xa2\xa4-\xba\xbc-\xbf]|[\xcf-\xdf][\x80-\xbf]|\xe2\x82[\x80-\x9c]|\xe2\x84[\x80-\xbf]|\xf0\x9d[\x90-\x9f][\x80-\xbf]
+idrest	{idstart}|[0-9'!?]
+ident	{idstart}{idrest}*(\.{idstart}{idrest}*)*
+
+%%
+
+{ws}			;
+"--"[^\n]*		;
+"/-"			{ comment_depth = 1; comment_return = INITIAL; BEGIN(COMMENT); }
+
+"def"|"abbrev"		{ COMMAND_START(); cmd_open = 1; return L_DEF; }
+"#reduce"|"#eval"	{ COMMAND_START(); cmd_open = 1; return L_REDUCE; }
+"#exit"			{ COMMAND_START(); return L_EXIT; }
+"private"|"protected"|"noncomputable"|"partial"|"unsafe"|"nonrec"	{ COMMAND_START(); }
+"@["			{ COMMAND_START(); br_depth = 1; br_token = 0; BEGIN(BRST); }
+"import"|"open"|"export"|"universe"|"universes"|"variable"|"variables"|"namespace"|"section"|"end"|"set_option"|"axiom"|"axioms"|"theorem"|"lemma"|"example"|"instance"|"inductive"|"structure"|"class"|"attribute"|"notation"|"infix"|"infixl"|"infixr"|"prefix"|"postfix"|"macro"|"macro_rules"|"syntax"|"elab"|"mutual"|"opaque"|"deriving"|"#check"|"#print"|"#synth"|"#help"|"#guard"|"#lint"	{
+			  COMMAND_START();
+			  printf("\n(lean) %s on line %d skipped\n", yytext, lean_line);
+			  BEGIN(SKIPCMD);
+			}
+
+"fun"|"λ"		{ TOKEN(); return L_FUN; }
+"=>"|"↦"		{ TOKEN(); return L_ARROW; }
+"let"			{
+			  TOKEN();
+			  if (let_top == LEAN_MAXLETS) {
+				  fprintf(stderr, "PELCR lean: more than %d nested lets\n", LEAN_MAXLETS);
+				  exit(1);
+			  }
+			  let_col[let_top] = tok_col;
+			  let_assigned[let_top++] = 0;
+			  return L_LET;
+			}
+":="			{
+			  TOKEN();
+			  if (let_top > 0 && !let_assigned[let_top - 1])
+				  let_assigned[let_top - 1] = 1;
+			  return L_ASSIGN;
+			}
+":"			{ TOKEN(); type_depth = 0; BEGIN(TYPEST); return ':'; }
+";"			{ TOKEN(); if (let_top > 0) let_top--; return ';'; }
+"("			{ TOKEN(); return '('; }
+")"			{ TOKEN(); return ')'; }
+"{"|"⦃"			{ TOKEN(); return L_LBRACE; }
+"}"|"⦄"			{ TOKEN(); return L_RBRACE; }
+"["			{ TOKEN(); br_depth = 1; br_token = 1; BEGIN(BRST); }
+"<|"|"$"		{ TOKEN(); return L_PIPEL; }
+"|>"			{ TOKEN(); return L_PIPER; }
+
+"if"|"then"|"else"|"match"|"with"|"do"|"by"|"show"|"from"|"have"|"suffices"|"calc"|"return"|"for"|"in"|"at"|"where"|"Type"|"Sort"|"Prop"|"sorry"|"@"|"·"|"."|"⟨"|"⟩"	{
+			  TOKEN();
+			  Copy(yytext);
+			  lean_hint = "not in the Lean fragment of PELCR yet (pure terms and choice)";
+			  return L_UNSUP;
+			}
+[0-9]+			{
+			  TOKEN();
+			  Copy(yytext);
+			  lean_hint = "numerals are constants: not in the Lean fragment of PELCR yet";
+			  return L_NUM;
+			}
+{ident}			{
+			  TOKEN();
+			  if (strcmp(yytext, "_") == 0)
+				  return L_HOLE;
+			  Copy(yytext);
+			  return L_ID;
+			}
+.			{ TOKEN(); lean_hint = "unexpected character"; return L_ERROR; }
+
+<COMMENT>"/-"		{ comment_depth++; }
+<COMMENT>"-/"		{ if (--comment_depth == 0) BEGIN(comment_return); }
+<COMMENT>.|\n		;
+
+<TYPEST>^[^ \t\r\n]	{ PUSHBACK(); BEGIN(INITIAL); }
+<TYPEST>"--"[^\n]*	;
+<TYPEST>"/-"		{ comment_depth = 1; comment_return = TYPEST; BEGIN(COMMENT); }
+<TYPEST>"("|"{"|"["|"⦃"|"⟨"	{ type_depth++; }
+<TYPEST>")"|"}"|"]"|"⦄"|"⟩"	{
+			  if (type_depth > 0)
+				  type_depth--;
+			  else {
+				  PUSHBACK();
+				  BEGIN(INITIAL);
+			  }
+			}
+<TYPEST>":="|"=>"|"↦"	{
+			  if (type_depth == 0) {
+				  PUSHBACK();
+				  BEGIN(INITIAL);
+			  }
+			}
+<TYPEST>.|\n		;
+
+<SKIPCMD>^[^ \t\r\n]	{ PUSHBACK(); BEGIN(INITIAL); }
+<SKIPCMD>"/-"		{ comment_depth = 1; comment_return = SKIPCMD; BEGIN(COMMENT); }
+<SKIPCMD>.|\n		;
+
+<BRST>"["		{ br_depth++; }
+<BRST>"]"		{
+			  if (--br_depth == 0) {
+				  BEGIN(INITIAL);
+				  if (br_token)
+					  return L_INST;
+			  }
+			}
+<BRST>.|\n		;
+
+<<EOF>>			{
+			  if (cmd_open) {
+				  cmd_open = 0;
+				  return L_END;
+			  }
+			  yyterminate();
+			}
+
+%%
+
+static void
+Copy(const char *text) {
+	strncpy(leanlval.string, text, sizeof(leanlval.string) - 1);
+	leanlval.string[sizeof(leanlval.string) - 1] = '\0';
+}
+
+/* the Lean file of `#open "x.lean"` (les.fl) */
+int
+LeanOpen(const char *path) {
+	FILE *f = fopen(path, "r");
+	if (!f) {
+		fprintf(stderr, "\nPELCR lean: cannot open file %s\n", path);
+		exit(1);
+	}
+	strncpy(lean_path, path, sizeof(lean_path) - 1);
+	lean_path[sizeof(lean_path) - 1] = '\0';
+	leanrestart(f);
+	BEGIN(INITIAL);
+	lean_line = 1;
+	lean_col = tok_col = 0;
+	line_has_token = 0;
+	cmd_open = 0;
+	let_top = 0;
+	lean_hint = NULL;
+	lean_active = 1;
+	printf("(lean) reading %s\n", path);
+	return 1;
+}
+
+void
+LeanClose(void) {
+	if (!lean_active)
+		return;
+	if (leanin && (leanin != stdin))
+		fclose(leanin);
+	leanin = NULL;
+	lean_active = 0;
+}
+
+int
+LeanActive(void) {
+	return lean_active;
+}
+
+const char *
+LeanFileName(void) {
+	return lean_path;
+}

@@ -1,0 +1,5 @@
+/* lean/pipes.lean nel linguaggio di PELCR */
+#def two = \f.\x.(f)(f)x ;
+#def three = \f.\x.(f)(f)(f)x ;
+(three)(two)a ;
+#quit ;
