@@ -42,7 +42,9 @@ struct messaggio m;
 void
 writelabel(FILE *wstream, edge *e) {
 	char symboliclabel[MAXUSERVALUELEN + 8];
-	char PrintWeight[2 * MAXLENWEIGHT + MAXUSERVALUELEN];
+	char *PrintWeight = NULL; /* 2 * (the size of the string form of the weight) + MAXUSERVALUELEN */
+	static char *ws = NULL;    /* the string form of the weight (WeightToStringBuf) */
+	static size_t wsize = 0;
 	char *CurrentWeight = NULL;
 	char *NewWeight = NULL;
 	char *CopyWeight = NULL;
@@ -56,11 +58,11 @@ writelabel(FILE *wstream, edge *e) {
 #endif
 
 	memset(symboliclabel, 0, sizeof(symboliclabel));
-	memset(PrintWeight, 0, sizeof(PrintWeight));
-
-	{
-		char ws[MAXLENWEIGHT];
-		CopyWeight = strdup(WeightToString(&e->weight, ws, sizeof(ws))); /* the string form of the weight */
+	CopyWeight = strdup(WeightToStringBuf(&e->weight, &ws, &wsize)); /* the string form of the weight */
+	PrintWeight = calloc(2 * wsize + MAXUSERVALUELEN, 1);
+	if (CopyWeight == NULL || PrintWeight == NULL) {
+		fprintf(stderr, "(%d) PELCR: no memory in writelabel\n", rank);
+		exit(-1);
 	}
 
 	CurrentWeight = CopyWeight;
@@ -138,6 +140,7 @@ writelabel(FILE *wstream, edge *e) {
   */
 
 	fprintf(wstream, "label \"%s\"  ]\n", PrintWeight);
+	free(PrintWeight);
 	free(CopyWeight);
 	return;
 }

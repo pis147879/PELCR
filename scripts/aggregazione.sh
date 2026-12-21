@@ -48,11 +48,10 @@
 #   oldanyside  old and PELCR_REV_ANYSIDE=1
 #   cap<k>      the defaults and PELCR_REV_CAP=k: ADDREV also for B up to k letters (default 8, at most
 #               MAXLETTERS/2; with 32 dd4 stops with "weight too long in WeightConcat")
-#   catene      the defaults with scripts/patches/catene-unari.patch (2026-12-21, applied when it is not in
-#               the sources): a chain of a repeated unary w(i,l) is one letter of the weights, so the weights
-#               stay short and the limit on B no longer binds. With the patch every variant of the series is
-#               built with it: nocatene (PELCR_RUNS=0) gives the behaviour of the sources in the same build
-#   nocatene    PELCR_RUNS=0
+#   catene      the defaults: a chain of a repeated unary w(i,l) is one letter of the weights (in the sources
+#               since 2026-12-21), so the weights stay short and the limit on B no longer binds. On an older
+#               HEAD scripts/patches/catene-unari.patch is applied, and every variant of the series is built with it
+#   nocatene    PELCR_RUNS=0: the chains off, the reduction as before them
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 patch=$root/scripts/patches/aggregazione.patch

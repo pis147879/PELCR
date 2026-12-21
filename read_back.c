@@ -100,7 +100,9 @@ write_edges(FILE *f, node *head, int *first) {
 	node *v;
 	edge *e;
 	long count = 0;
-	char tid[64], sid[64], ws[MAXLENWEIGHT];
+	char tid[64], sid[64];
+	static char *ws = NULL; /* the string form of a weight (WeightToStringBuf) */
+	static size_t wsize = 0;
 	int side;
 
 	for (v = head; v != NULL; v = v->nextpuit) {
@@ -115,7 +117,7 @@ write_edges(FILE *f, node *head, int *first) {
 				        "%s\n  {\"target\": \"%s\", \"target_side\": %d, \"source\": \"%s\", \"source_side\": %d, "
 				        "\"sign\": %d, \"sto\": %d, \"rankpuit\": %d, \"creator\": %d, \"weight\": \"%s\"}",
 				        *first ? "" : ",", tid, (side == 0) ? LEFT : RIGHT, sid, e->side, e->sign, e->sto, e->rankpuit,
-				        e->creator, WeightToString(&e->weight, ws, sizeof(ws)));
+				        e->creator, WeightToStringBuf(&e->weight, &ws, &wsize));
 				*first = 0;
 				count++;
 			}
@@ -153,9 +155,11 @@ write_readback_dump(node *principal, const char *path) {
 	fprintf(f, "{\"format\": \"pelcr-dump-1\", \"rank\": %d, \"size\": %d, \"principal\": \"%s\",", rank, size, pid);
 	fprintf(f, " \"LEFT\": %d, \"RIGHT\": %d,", LEFT, RIGHT);
 	fprintf(f,
-	        "\n \"stats\": {\"edge_compositions\": %ld, \"fires\": %ld, \"one_optimizations\": %ld, "
+	        "\n \"stats\": {\"edge_compositions\": %ld, \"ordinary_compositions\": %ld, "
+	        "\"addrev_compositions\": %ld, \"fires\": %ld, \"one_optimizations\": %ld, "
 	        "\"graph_edges\": %ld, \"max_weight_length\": %ld},",
-	        edge_compositions, fires, one_optimizations, graph_edges, max_weight_length);
+	        edge_compositions, edge_compositions, addrev_compositions, fires, one_optimizations, graph_edges,
+	        max_weight_length);
 	/* free variables: the builder's var nodes, booked under creator = size */
 	fprintf(f, "\n \"free\": [");
 	first = 1;
@@ -296,7 +300,8 @@ write_final_gml(node *principal, const char *path) {
 			int s2;
 			for (s2 = 0; s2 < 2; s2++) {
 				for (e = (s2 == 0) ? v->left.vector : v->right.vector; e != NULL; e = e->vector) {
-					char u1[MAXLENWEIGHT], u0[MAXLENWEIGHT], ws[MAXLENWEIGHT];
+					static char *u1 = NULL, *u0 = NULL, *ws = NULL; /* string forms (WeightBuffer) */
+					static size_t s1 = 0, s0 = 0, sw = 0;
 					if (e->sign == REVSIGN)
 						continue;
 					long src = node_index(sorted, n, source_node(e));
@@ -309,7 +314,9 @@ write_final_gml(node *principal, const char *path) {
 						        src, e->creator, (unsigned long)e->source);
 					} else
 						src = order[src];
-					WeightComponents(&e->weight, u1, sizeof(u1), u0, sizeof(u0));
+					WeightBuffer(&e->weight, &u1, &s1);
+					WeightBuffer(&e->weight, &u0, &s0);
+					WeightComponents(&e->weight, u1, s1, u0, s0);
 					fprintf(f,
 					        "  edge [ id %ld source %ld target %ld graphics [ fill \"%s\" targetArrow \"standard\" ]"
 					        " targetSide %d sourceSide %d weight1 ",
@@ -319,7 +326,7 @@ write_final_gml(node *principal, const char *path) {
 					fprintf(f, " weight0 ");
 					gml_string(f, u0);
 					fprintf(f, " label ");
-					gml_string(f, WeightToString(&e->weight, ws, sizeof(ws)));
+					gml_string(f, WeightToStringBuf(&e->weight, &ws, &sw));
 					fprintf(f, " ]\n");
 					nedges++;
 				}

@@ -116,7 +116,8 @@ sink_open(void) {
 
 void
 ColdSinkEdge(struct messaggio *m) {
-	char ws[MAXLENWEIGHT];
+	static char *ws = NULL; /* the string form of the weight (WeightToStringBuf) */
+	static size_t wsize = 0;
 
 	sink_edges++;
 	if (cold_sink != COLD_SINK_FILES)
@@ -125,7 +126,7 @@ ColdSinkEdge(struct messaggio *m) {
 		sink_open();
 	fprintf(sink_file, "E %d:%lx %d %d:%lx %d %s\n", m->vtarget.creator, (unsigned long)m->vtarget.source, m->side,
 	        m->vsource.creator, (unsigned long)m->vsource.source, m->vsource.side,
-	        WeightToString(MessageWeight(m), ws, sizeof(ws)));
+	        WeightToStringBuf(MessageWeight(m), &ws, &wsize));
 }
 
 void

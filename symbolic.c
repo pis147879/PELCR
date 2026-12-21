@@ -48,6 +48,128 @@
 
 #define MAXTOK (2 * MAXLETTERS + 8)
 
+/* ---- chains of a repeated unary w(i,l): the letter at m and a tail letter (L_RUN) at the index of
+   the last copy; in the token form one token L_RUN with the number of copies (h/weight.h) ---- */
+#define RUN_MIN 3
+#define EXP_FIELD (((letter)WEXP_MAX) << 3)
+long max_weight_expanded = 0;
+static int runs_on = -1;
+static int
+RunsOn(void) {
+	if (runs_on < 0) {
+		const char *e = getenv("PELCR_RUNS");
+		runs_on = (e == NULL || e[0] != '0');
+	}
+	return runs_on;
+}
+static letter
+run_tail(letter w, wexp last) { /* same i and l as w */
+	return ((w & ~(letter)7 & ~EXP_FIELD) | (letter)L_RUN | ((letter)last << 3));
+}
+static letter
+run_tok(letter w, long k) {
+	return ((w & ~(letter)7 & ~EXP_FIELD) | (letter)L_RUN | ((letter)k << 3));
+}
+static letter
+run_letter(letter r, wexp m) { /* the letter w(i,l) of a chain, at m */
+	return ((r & ~(letter)7 & ~EXP_FIELD) | (letter)L_W | ((letter)m << 3));
+}
+#define RUN_STEP(x) ((wexp)GEN_LIFT(x) - 1)
+#define RUN_TOK_COUNT(x) ((long)LETTER_EXP(x))
+static int
+same_gen(letter x, letter y) {
+	return (x >> 43) == (y >> 43);
+}
+/* the chains of a word, in place; the words keep their letters in order */
+int
+CompressWord(letter *l, int n) {
+	int i = 0, j = 0, c;
+	if (!RunsOn())
+		return n;
+	while (i < n) {
+		letter x = l[i];
+		if (LETTER_KIND(x) == L_W && GEN_LIFT(x) >= 2) {
+			wexp s = RUN_STEP(x), first = LETTER_EXP(x), last = first, k;
+			int idx = i + 1;
+			while (idx < n) {
+				letter y = l[idx];
+				if (LETTER_KIND(y) == L_RUN && same_gen(x, y) && LETTER_EXP(y) >= last) {
+					last = LETTER_EXP(y);
+					idx++;
+				} else if (LETTER_KIND(y) == L_W && same_gen(x, y) && LETTER_EXP(y) == last + s) {
+					last = LETTER_EXP(y);
+					idx++;
+				} else
+					break;
+			}
+			k = (last - first) / s + 1;
+			if (k >= RUN_MIN) {
+				l[j++] = x;
+				l[j++] = run_tail(x, last);
+			} else
+				for (c = 0; c < k; c++)
+					l[j++] = LETTER_WITH_EXP(x, first + c * s);
+			i = idx;
+		} else if (LETTER_KIND(x) == L_RUN) { /* a tail without its letter: cannot happen */
+			fprintf(stderr, "(%d) PELCR: tail of a chain without its letter\n", rank);
+			exit(-1);
+		} else
+			l[j++] = l[i++];
+	}
+	return j;
+}
+int
+WordExpandedLength(const letter *l, int n) {
+	int k, e = 0;
+	for (k = 0; k < n; k++)
+		if (LETTER_KIND(l[k]) == L_RUN && k > 0)
+			e += (int)((LETTER_EXP(l[k]) - LETTER_EXP(l[k - 1])) / RUN_STEP(l[k]));
+		else
+			e++;
+	return e;
+}
+int
+WeightExpandedLength(const weight *w) {
+	const letter *l = WLETTERS_C(w);
+	return WordExpandedLength(l, w->n1) + (W_IS_PAIR(w) ? WordExpandedLength(l + w->n1, w->n0) : 0);
+}
+/* the copies written out (room letters at most) */
+static int
+expand_word(const letter *l, int n, letter *out, int room) {
+	int k, j = 0;
+	for (k = 0; k < n; k++) {
+		if (LETTER_KIND(l[k]) == L_RUN) {
+			wexp s = RUN_STEP(l[k]), m = LETTER_EXP(l[k - 1]) + s;
+			for (; m <= LETTER_EXP(l[k]); m += s) {
+				if (j >= room)
+					WeightCheck(MAXLETTERS + 1, "expand_word");
+				out[j++] = run_letter(l[k], m);
+			}
+		} else {
+			if (j >= room)
+				WeightCheck(MAXLETTERS + 1, "expand_word");
+			out[j++] = l[k];
+		}
+	}
+	return j;
+}
+static int
+has_run(const letter *l, int n) {
+	int k;
+	for (k = 0; k < n; k++)
+		if (LETTER_KIND(l[k]) == L_RUN)
+			return 1;
+	return 0;
+}
+#define EXPANDED_ROOM (1 << 16)
+static letter expanded[EXPANDED_ROOM];
+static void
+note_expanded(const letter *l, int n) {
+	int e = WordExpandedLength(l, n);
+	if (e > max_weight_expanded)
+		max_weight_expanded = e;
+}
+
 /* a result of product1, written from the end (the rules add letters on the left) */
 typedef struct tokbuf {
 	int s; /* the result is t[s .. MAXTOK) */
@@ -461,6 +583,58 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 	ka = LETTER_KIND(ha);
 	kb = LETTER_KIND(hb);
 
+	if (ka == L_RUN || kb == L_RUN) {
+		if (ka == L_RUN && kb == L_BANG) {
+			/* w (!s w)^(k-1) against !n: k commutations, the other side raised by s each time and
+			   lowered by s at each "!s" of the chain: !(n+s) after the chain, (k-1)s on its result */
+			long c = RUN_TOK_COUNT(ha);
+			wexp s = RUN_STEP(ha);
+			n = with_head(MakeBang(BANG_VALUE(hb) + s), b + 1, nb - 1, tmp);
+			r = product1(a + 1, na - 1, tmp, n, a1, b1);
+			if (!r)
+				return 0;
+			if (c > 1)
+				tb_prefix(b1, MakeBang((wexp)(c - 1) * s));
+			tb_prefix(a1, ha);
+			k = tb_konst(b1);
+			if (k >= 0)
+				k_refs[k] += c;
+			return 9;
+		}
+		if (ka == L_BANG && kb == L_RUN) {
+			long c = RUN_TOK_COUNT(hb);
+			wexp s = RUN_STEP(hb);
+			n = with_head(MakeBang(BANG_VALUE(ha) + s), a + 1, na - 1, tmp);
+			r = product1(tmp, n, b + 1, nb - 1, a1, b1);
+			if (!r)
+				return 0;
+			if (c > 1)
+				tb_prefix(a1, MakeBang((wexp)(c - 1) * s));
+			tb_prefix(b1, hb);
+			k = tb_konst(a1);
+			if (k >= 0)
+				k_refs[k] += c;
+			return 8;
+		}
+		/* anything else meets the first copy: the chain is peeled */
+		{
+			letter x = (ka == L_RUN) ? ha : hb, w0 = run_letter(x, 0);
+			long c = RUN_TOK_COUNT(x);
+			const letter *rest = (ka == L_RUN) ? a + 1 : b + 1;
+			int nr = (ka == L_RUN) ? na - 1 : nb - 1, j = 0;
+			if (nr + 3 > MAXTOK)
+				tok_overflow();
+			tmp[j++] = w0;
+			tmp[j++] = MakeBang(RUN_STEP(x));
+			tmp[j++] = (c - 1 >= 2) ? run_tok(w0, c - 1) : w0;
+			memcpy(tmp + j, rest, (size_t)nr * sizeof(letter));
+			if (ka == L_RUN)
+				return product1(tmp, j + nr, b, nb, a1, b1);
+			else
+				return product1(a, na, tmp, j + nr, a1, b1);
+		}
+	}
+
 	if (((ka == L_P) && (kb == L_P)) || ((ka == L_Q) && (kb == L_Q))) {
 		if (product1(a + 1, na - 1, b + 1, nb - 1, a1, b1)) {
 			local_family_reductions++;
@@ -594,6 +768,13 @@ to_tokens(const letter *l, int n, wexp tend, letter *out) {
 			out[j++] = MakeBang(m - cur);
 			cur = m;
 		}
+		if (k + 1 < n && LETTER_KIND(l[k + 1]) == L_RUN) { /* a chain: one token */
+			wexp last = LETTER_EXP(l[k + 1]);
+			out[j++] = run_tok(l[k], (long)((last - m) / RUN_STEP(l[k]) + 1));
+			cur = last;
+			k++;
+			continue;
+		}
 		out[j++] = LETTER_WITH_EXP(l[k], 0);
 	}
 	if (tend > cur)
@@ -609,7 +790,15 @@ from_tokens(const letter *tok, int n, letter *out, int room, wexp *tend) {
 	for (k = 0; k < n; k++) {
 		if (LETTER_KIND(tok[k]) == L_BANG)
 			cur += BANG_VALUE(tok[k]);
-		else {
+		else if (LETTER_KIND(tok[k]) == L_RUN) {
+			wexp last = cur + (wexp)(RUN_TOK_COUNT(tok[k]) - 1) * RUN_STEP(tok[k]);
+			WeightExpCheck(last);
+			if (j + 1 >= room)
+				WeightCheck(MAXLETTERS + 1, "product");
+			out[j++] = run_letter(tok[k], cur);
+			out[j++] = run_tail(tok[k], last);
+			cur = last;
+		} else {
 			WeightExpCheck(cur);
 			if (j >= room)
 				WeightCheck(MAXLETTERS + 1, "product");
@@ -618,6 +807,8 @@ from_tokens(const letter *tok, int n, letter *out, int room, wexp *tend) {
 	}
 	WeightExpCheck(cur);
 	*tend = cur;
+	j = CompressWord(out, j);
+	note_expanded(out, j);
 	return j;
 }
 
@@ -626,9 +817,9 @@ static int
 erase_word(const letter *l, int n, letter *out) {
 	int k, j = 0;
 	for (k = 0; k < n; k++)
-		if (IS_GEN_LETTER(l[k]))
+		if (IS_GEN_LETTER(l[k]) || LETTER_KIND(l[k]) == L_RUN)
 			out[j++] = l[k];
-	return j;
+	return CompressWord(out, j);
 }
 
 /* component 0 of a weight */
@@ -744,8 +935,25 @@ letter_lift(letter x) {
 
 /* a word of letters {x, m} in canonical order: indices non-decreasing, by the commutation
    y_n x_m = x_m y_{n+e(x)-1} (n > m) of positive letters */
+static int canon_word_flat(letter *l, int n);
 static int
 canon_word(letter *l, int n) {
+	int i, sorted = 1, e;
+	for (i = 0; i + 1 < n; i++)
+		if (LETTER_EXP(l[i]) > LETTER_EXP(l[i + 1]))
+			sorted = 0;
+	if (sorted || !has_run(l, n))
+		return CompressWord(l, sorted ? n : canon_word_flat(l, n));
+	e = expand_word(l, n, expanded, EXPANDED_ROOM);
+	canon_word_flat(expanded, e);
+	e = CompressWord(expanded, e);
+	if (e > 2 * MAXTOK)
+		tok_overflow();
+	memcpy(l, expanded, (size_t)e * sizeof(letter));
+	return e;
+}
+static int
+canon_word_flat(letter *l, int n) {
 	int i, moved = 1;
 	while (moved) {
 		moved = 0;
@@ -777,7 +985,8 @@ WeightConcat(const weight *b, const weight *a, weight *out) {
 		tok_overflow();
 	memcpy(u1, WLETTERS_C(b), (size_t)b->n1 * sizeof(letter));
 	memcpy(u1 + b->n1, WLETTERS_C(a), (size_t)a->n1 * sizeof(letter));
-	canon_word(u1, n1);
+	n1 = canon_word(u1, n1);
+	note_expanded(u1, n1);
 	t1 = (n1 > 0) ? LETTER_EXP(u1[n1 - 1]) : 0;
 	WeightCheck(n1, "WeightConcat");
 	if (!W_IS_PAIR(a) && !W_IS_PAIR(b)) {
@@ -834,6 +1043,16 @@ LiftWeight(weight *w) {
 	int n1 = w->n1, n0, fh;
 	wexp t1 = w->t1, t0 = 0;
 
+	if (has_run(l, W_NLETTERS(w))) { /* not in the graph builder so far: written out first */
+		int e1 = expand_word(l, n1, u1, MAXTOK), e0 = W_IS_PAIR(w) ? expand_word(l + n1, w->n0, u0, MAXTOK) : 0;
+		WeightCheck(e1 + e0, "LiftWeight");
+		memcpy(l, u1, (size_t)e1 * sizeof(letter));
+		memcpy(l + e1, u0, (size_t)e0 * sizeof(letter));
+		w->n1 = e1;
+		if (W_IS_PAIR(w))
+			w->n0 = e0;
+		n1 = e1;
+	}
 	if (!W_IS_PAIR(w)) {
 		if (fan_head(l, n1))
 			lift_fan_head(l);

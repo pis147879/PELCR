@@ -155,6 +155,7 @@ WeightParse(const char *s, weight *w) {
 		}
 	}
 	WeightExpCheck(m);
+	n = CompressWord(l, n);
 	w->n1 = n;
 	w->t1 = m;
 	w->one = (n == 0 && m == 0 && strcmp(s, "1") == 0);
@@ -177,7 +178,7 @@ WeightParse(const char *s, weight *w) {
 			} else
 				p++;
 		}
-		w->n0 = n0;
+		w->n0 = CompressWord(l + n, n0);
 	}
 	WeightCheck(W_NLETTERS(w), "WeightParse");
 }
@@ -207,6 +208,15 @@ WordToString(const letter *l, int n, wexp t, char *buf, size_t size) {
 	buf[0] = '\0';
 	for (k = 0; k < n; k++) {
 		wexp m = LETTER_EXP(l[k]);
+		if (LETTER_KIND(l[k]) == L_RUN) { /* the copies after the first one, each raised by l-1 */
+			wexp s = (wexp)GEN_LIFT(l[k]) - 1;
+			while (s > 0 && cur + s <= m) {
+				append(buf, size, &pos, "!%lld", s, 0);
+				append(buf, size, &pos, "w(%lld,%lld)", GEN_INDEX(l[k]), GEN_LIFT(l[k]));
+				cur += s;
+			}
+			continue;
+		}
 		if (LETTER_KIND(l[k]) != L_BANG && m > cur) {
 			append(buf, size, &pos, "!%lld", m - cur, 0);
 			cur = m;
@@ -269,6 +279,39 @@ WeightToString(const weight *w, char *buf, size_t size) {
 	return buf;
 }
 
+/* the size of a buffer for the string form of w (WeightToString, or each component of WeightComponents):
+   MAXLENWEIGHT, more when a chain of a repeated unary (symbolic.c) written out is longer than MAXLETTERS
+   letters */
+size_t
+WeightStringSize(const weight *w) {
+	int n = WeightExpandedLength(w);
+	return (n <= MAXLETTERS) ? (size_t)MAXLENWEIGHT : 32 * (size_t)n + 16;
+}
+
+/* *buf made large enough for the string form of w (*size: its size, 0 at first); for the files of the
+   graph, where the weight must not be cut */
+char *
+WeightBuffer(const weight *w, char **buf, size_t *size) {
+	size_t need = WeightStringSize(w);
+	if (need > *size) {
+		char *b = realloc(*buf, need);
+		if (b == NULL) {
+			fprintf(stderr, "(%d) PELCR: no memory for the string form of a weight (%zu bytes)\n", rank, need);
+			exit(-1);
+		}
+		*buf = b;
+		*size = need;
+	}
+	return *buf;
+}
+
+/* WeightToString in a buffer made large enough (WeightBuffer) */
+char *
+WeightToStringBuf(const weight *w, char **buf, size_t *size) {
+	WeightBuffer(w, buf, size);
+	return WeightToString(w, *buf, *size);
+}
+
 /* the string forms of the two components (u0: its generators), as nd_split gave them */
 void
 WeightComponents(const weight *w, char *u1, size_t size1, char *u0, size_t size0) {
@@ -285,7 +328,7 @@ WeightComponents(const weight *w, char *u1, size_t size1, char *u0, size_t size0
 			e[n++] = l[w->n1 + k];
 	} else
 		for (k = 0; k < w->n1; k++)
-			if (IS_GEN_LETTER(l[k]))
+			if (IS_GEN_LETTER(l[k]) || LETTER_KIND(l[k]) == L_RUN) /* a chain: its head is a w */
 				e[n++] = l[k];
 	WordToString(e, n, 0, u0, size0);
 }

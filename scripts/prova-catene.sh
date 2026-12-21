@@ -1,7 +1,7 @@
 #!/bin/bash
-# The full round of tests for scripts/patches/catene-unari.patch (2026-12-21): chains of a repeated unary as
-# one letter of the weights.  HEAD is copied into a temporary directory (git archive), the patch applied
-# there and built (scripts/test_classes.sh builds gcombustion, shared and crypto); the repository is not
+# The full round of tests for the chains of a repeated unary as one letter of the weights (in the sources
+# since 2026-12-21; on an older HEAD scripts/patches/catene-unari.patch is applied).  HEAD is copied into a
+# temporary directory (git archive), the patch applied there if needed, and built (scripts/test_classes.sh builds gcombustion, shared and crypto); the repository is not
 # touched.  Parts, in order (PARTS):
 #   nocatene  classes A, B, C of scripts/test_classes.sh with PELCR_RUNS=0: the behaviour of the sources,
 #             same build (the reference)

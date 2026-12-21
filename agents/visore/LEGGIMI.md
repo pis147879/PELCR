@@ -17,7 +17,7 @@ passo 51 n13 fa due fire e i nodi nuovi n47 e n48 escono rovesciati in B. Primo 
     make visore FILE=lean/dd2.lean                     un file nella sintassi di Lean 4
     make visore EXPR='(\x.(x)x)\y.y'                  un termine (anche LEANEXPR='...')
     make visore FILE=dd3.plcr FIRES=2000               ogni run si ferma dopo 2000 composizioni
-    make visore FILE=dd3.plcr PATCHES=scripts/patches/catene-unari.patch A='PELCR_RUNS=0' B=
+    make visore FILE=dd3.plcr A='PELCR_RUNS=0' B=      senza e con le catene di unari (nei sorgenti dal 21/12)
 
 - `A` e `B` sono liste di variabili d'ambiente, come le varianti di `aggregazione.sh`; `PELCR_REV=1` se non
   dicono altro. Con uno solo dei due la pagina ha un pannello.

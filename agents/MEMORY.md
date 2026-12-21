@@ -34,6 +34,10 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
 - iulia, run lunghe a 128 rank: `MPIRUNFLAGS="--bind-to core --map-by core --mca btl_vader_eager_limit 65536
   --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 268435456 --mca btl_vader_free_list_max 16384"`
   e `kernel.numa_balancing=0`; per gdb sui rank `sudo sysctl kernel.yama.ptrace_scope=0`.
+- iulia, 2026-12-21 (`scripts/prova-catene.sh`): `MPIRUNFLAGS="--use-hwthread-cpus --map-by hwthread --bind-to hwthread
+  --mca btl_vader_eager_limit 65536 --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912
+  --mca btl_vader_free_list_max 65536"`; con le catene dd6 in 39,4 s a 64 rank (8,45 M composizioni al secondo),
+  i 64 rank su 32 core di un socket (mappa per hwthread).
 - godel e Mac oltre i core fisici perdono; a 2 e 4 rank il buffer fisso di `MPI_Bsend` dà `MPI_ERR_BUFFER` su dd5.
 
 ### Build ed esecuzione (aggiornamento)
@@ -242,9 +246,18 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
   fermato dopo 3,9 s. Su dd5 a 16 rank (Mac, MAXLETTERS=256) cap32 15,9–19,9 M in 3,4 s contro 45 M in 5,6 s.
   cap64 in cinque run: 227–245 s, 4,1–5,0·10⁹, stabile. cap128 con MAXLETTERS=1024: 190,5 s, 2,08·10⁹, 1345 GB,
   ma 10,9 M composizioni/s contro 19: i pesi lunghi costano.
-- Catene di unari come una lettera sola (`scripts/patches/catene-unari.patch`, 2026-12-21): pesi di al più 4
+- Catene di unari come una lettera sola (nei sorgenti dal 2026-12-21, `PELCR_RUNS=0` le spegne; prima
+  `scripts/patches/catene-unari.patch`): pesi di al più 4
   lettere, limite su B che non scatta più, prodotto verificato identico (limite misurato sulla parola intera);
   dd5 a 1 rank 36,03 M in 31 s, a 2 rank 9,52 M in 12 s nel cloud; forme normali verificate.
+  iulia dd6 con le catene: 256 thread 88,2 s, 240,6 M composizioni, 47,7 GB; 64 rank 123,1 s, 144,9 M, 14,7 GB
+  (226 famiglie). Prima: 190,5 s e 2,08·10⁹ (cap128), 755 s e 12·10⁹ (limite 8).
+  Giro di test su iulia (2026-12-21 13:58): dd6 C-local 39,4 s a 64 rank (333 M), 40,8 s a 128 (253 M); a 1 rank
+  dd6 con le catene non finisce in 4 ore (10,2·10⁹ composizioni): un rank solo fa molto più lavoro.
+- Pesi scritti per intero: una catena si scrive come tutte le sue copie, e la stringa può superare MAXLENWEIGHT
+  (dd5: 286 lettere, 2289 caratteri). Per i file del grafo (JSON del read-back, cold sink, GML, print.c) usare
+  `WeightToStringBuf` / `WeightBuffer` (weight.c), non un `char ws[MAXLENWEIGHT]`: quello tronca senza errore.
+  Nei log di debug il troncamento non fa danni.
 
 ### Principi di Marco (vincoli di disegno)
 

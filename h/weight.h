@@ -58,6 +58,8 @@ typedef long long wexp; /* an index of the exponential */
 #define L_C 4
 #define L_X 5
 #define L_BANG 6 /* "!n" of the string form, only inside the product (symbolic.c): n in the index field */
+#define L_RUN 7  /* the tail of a chain of a repeated w(i,l) (symbolic.c): in a word the index of the last copy,
+                    in the token form of the product the number of copies */
 
 #define WEXP_MAX ((1LL << 40) - 1)
 #define LETTER_KIND(x) ((int)((x)&7u))
@@ -113,10 +115,17 @@ int WeightIsOne(const weight *w);
 void WeightCheck(int nletters, const char *what);
 void WeightParse(const char *s, weight *w);
 char *WeightToString(const weight *w, char *buf, size_t size);
+size_t WeightStringSize(const weight *w);
+char *WeightBuffer(const weight *w, char **buf, size_t *size);
+char *WeightToStringBuf(const weight *w, char **buf, size_t *size);
 char *WordToString(const letter *l, int n, wexp t, char *buf, size_t size);
 void WeightComponents(const weight *w, char *u1, size_t size1, char *u0, size_t size0);
 int WeightFindX(const weight *w, int sub);
 void WeightSetXAndTruncate(weight *w, int k, long value);
 long WeightKonstIndex(const letter *l, int n);
+int CompressWord(letter *l, int n);              /* chains of a repeated w(i,l) as one letter (symbolic.c) */
+int WordExpandedLength(const letter *l, int n);  /* the letters of a word with its chains written out */
+int WeightExpandedLength(const weight *w);
+extern long max_weight_expanded;
 
 #endif

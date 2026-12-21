@@ -1,7 +1,7 @@
 # Roadmap
 
-_Ultimo aggiornamento: 2026-12-20. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
-visore in `agents/visore/`; uguale a origin).
+_Ultimo aggiornamento: 2026-12-21. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
+visore in `agents/visore/`, il frontend Lean, dal 21 dicembre le catene di unari nei sorgenti).
 I resoconti con tutti i numeri sono nei documenti del progetto claude.ai "PELCR" (`claude/PELCR-*.md`,
 elenco in `MEMORY.md`); qui stato e passi aperti._
 
@@ -148,8 +148,10 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       (una run). Il lavoro dimezza ancora ma ogni composizione costa quasi il doppio (pesi lunghi: record dei
       messaggi e buffer crescono con MAXLETTERS). Qui la lettera aggregata (catena di unari in una lettera)
       servirebbe per la lunghezza dei pesi, non per i passi del prodotto
-- [ ] Catene di unari come una lettera sola (strada 2, 2026-12-21; `scripts/patches/catene-unari.patch` su
-      15c1b22, non nei sorgenti; `OUTPUT/addrev-livelli/risultati-catene.txt`). Una catena w(i,l) a m, m+s, ...
+- [x] Catene di unari come una lettera sola (strada 2, 2026-12-21; **nei sorgenti dal 21 dicembre sera**, attive
+      per default, `PELCR_RUNS=0` le spegne, `PELCR_RUN_CAP_EXPANDED=1` misura il limite su B sulla parola scritta
+      per intero: la riduzione di prima, per controllo; `scripts/patches/catene-unari.patch` resta per le HEAD
+      precedenti; `OUTPUT/addrev-livelli/risultati-catene.txt`). Una catena w(i,l) a m, m+s, ...
       (s = l-1, almeno 3 copie) è la lettera a m più una coda (L_RUN) all'indice dell'ultima copia; nel prodotto
       un solo token: "!n" la passa in un passo, il resto ne scioglie la prima copia. Il prodotto è esatto: con il
       limite misurato sulla parola intera la riduzione è identica a quella senza catene (dd2-dd4, limite 8 e
@@ -164,7 +166,47 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       sbilanciamento a 256): da misurare a 1, 8, 16 rank per il riferimento sequenziale e il numero di rank
       migliore. A 32 rank (08:42): 256,3 s, 692.089.792 composizioni, 43,9 GB: il lavoro varia molto con NP
       (145–692 M). Giro completo dei test: `scripts/prova-catene.sh` (copia di HEAD con la patch, classi A, B, C
-      con e senza catene e confronto, poi C su dd5 e dd6)
+      con e senza catene e confronto, poi C su dd5 e dd6).
+      A 1, 8, 16 rank (08:47): 1 rank fermato al limite di 4 ore dopo 10,22·10⁹ composizioni (0,71 M/s, 362 GB,
+      20,9 M nodi vivi); 8 rank 476,0 s e 16 rank 362,4 s, entrambi 789,5 M. Con le catene un rank solo fa molto più
+      lavoro che più rank (anche dd5 nel cloud: 36,0 M a 1 rank contro 9,5 M a 2), e l'orientamento non c'entra
+      (dd5 a 1 rank 35,4–36,2 M con mirror 1, 3, lato qualunque, ONEPREF=2; mirror 0 e ONEPREF=1 escono dalla
+      memoria del cloud). Da capire con dd4 (1 rank 232.622, 2 rank 160.920–175.805) e il visore.
+      Giro completo su iulia (`scripts/prova-catene.sh`, 13:58, 78acac5): dd5 con le catene in classe C 3,3–8,7 M
+      composizioni a 16–128 rank in 2–5 s; **dd6 C-local 333 M in 39,4 s a 64 rank, 253 M in 40,8 s a 128, 506 M in
+      89,0 s a 256**, 0 FAIL. dd4: rev 0 identico con e senza catene, rev 1 tra 0,44 e 0,80 del lavoro.
+      Riassunti completi: 45 test e 1 FAIL in entrambe le serie, lo stesso (A/stress dd2succ, righe Result
+      spezzate su molti rank: c'era già senza catene); `confronto.txt` tutto uguale (forme normali, costanti,
+      famiglie di B e C), tranne le famiglie di A/nf k2i (4 e 3 contro 4) con la stessa forma normale
+      (`OUTPUT/addrev-livelli/iulia-20261221-1358-prova-catene.txt`). Da guardare a parte: lo stress di dd2succ
+      da 16 a 128 rank.
+      Nei sorgenti (2026-12-21 sera, su 4847d24, consenso di Marco): h/weight.h, weight.c, symbolic.c, rev.c,
+      combustion.c come la patch (in rev.c il limite è `rev_length()`), più i pesi lunghi scritti per intero.
+      Una catena scritta per intero può superare MAXLENWEIGHT (32·MAXLETTERS+16 caratteri): dd5 a 1 rank ha 760
+      archi freddi con peso di 286 lettere, 2289 caratteri, che venivano troncati a 2063 senza errore nel JSON del
+      read-back, nei file del cold sink e nel GML. Ora `WeightStringSize`, `WeightBuffer`, `WeightToStringBuf`
+      (weight.c) danno un buffer grande quanto serve in read_back.c, coldsink.c e print.c; WeightComponents tiene
+      la coda della catena in u0. Verificato nel cloud sull'albero identico a quello del Mac: dd2-dd4 a 1, 2, 4
+      rank come prima (dd4 1 rank 232.622; `PELCR_RUNS=0` e `PELCR_RUN_CAP_EXPANDED=1` 291.554), A-front
+      test-nd 68/68 e nf uguali al riferimento a 1 e 2 rank, `make test-lean` 19 uguali su 19, `make visore`
+      (con e senza il lavoro dell'altro agente in HEAD), dd5 cold sink su file: 2289 caratteri interi.
+      Il visore (visore.patch) scrive i pesi in `char ws[MAXLENWEIGHT]`: per termini con catene lunghe
+      conviene `WeightToStringBuf` anche lì
+- [ ] A/stress dd2succ fallisce da 16 a 128 rank anche senza catene (prova-catene, 2026-12-21): righe Result
+      spezzate o diverse da 256; capire se è solo l'output interfogliato dei rank o un risultato sbagliato
+      Giro completo su iulia (2026-12-21 13:58–15:34, `scripts/prova-catene.sh` su 78acac5 + patch, MPIRUNFLAGS
+      `--use-hwthread-cpus --map-by hwthread --bind-to hwthread`, segment 512 MB, free_list_max 65536; esito
+      incollato da Marco, `OUTPUT/prova-catene/iulia-20261221-135820` su iulia): dd5 "2 tests, 0 FAIL", dd6 "1 tests,
+      0 FAIL". dd4 con PELCR_REV=0: con e senza catene lo stesso lavoro (rapporto 1,000; a più rank varia di qualche
+      centinaio di composizioni su 3,86 M anche senza ADDREV). dd4 con PELCR_REV=1, catene / senza: 1 rank 232.622 /
+      291.554 (0,80), 2 rank 0,80, 4 e 8 rank 0,70, 16–128 rank 0,44–0,58 (135.592–174.722 contro 302–317 k).
+      dd5 con le catene: 3,26–8,68 M composizioni a 16–128 rank, 2–5 s (prima il pavimento era 44,9 M); archi freddi
+      del grafo finale 0,90–2,80 M (prima 19,76 M o 39,3 M), circa un terzo delle composizioni: il lavoro segue
+      ancora la dimensione del grafo finale, che varia con NP. **dd6 con le catene: 64 rank 333,0 M in 39,4 s,
+      128 rank 252,7 M in 40,8 s, 256 thread 506,5 M in 89,0 s** (prima del 20 dicembre 1601,7 s; 7 dicembre
+      5529,5 s). Composizioni al secondo 8,45 M a 64 rank, 6,20 M a 128, 5,69 M a 256, contro 1,18 M della run
+      a 64 rank delle 08:38 (altri flag): con `--map-by hwthread` 64 rank stanno su 32 core di un socket. Da fare:
+      ripetere dd6 a 64 rank con i flag di prima per separare l'effetto dei flag da quello del lavoro
 - [x] Visore della riduzione passo passo (chat "visore-comparatore", 2026-12-20): due run di dd2 a 1 rank,
       normale e `PELCR_MIRROR=3` (553 e 490 composizioni, uguali fino al passo 50, prima differenza al 51),
       layout fisso per i nodi che non cambiano, nessuna sovrapposizione. `OUTPUT/addrev-livelli/visore/`:

@@ -81,12 +81,25 @@ rev_edges(const edge *e) {
 	return k;
 }
 
+/* the length of B for rev_cap: its letters, a chain of a repeated unary counting as two (symbolic.c);
+   PELCR_RUN_CAP_EXPANDED=1 counts the chain written out, as before the chains (a check of the product:
+   the reduction is then the same as without them) */
+static int
+rev_length(const weight *w) {
+	static int expanded = -1;
+	if (expanded < 0) {
+		const char *e = getenv("PELCR_RUN_CAP_EXPANDED");
+		expanded = (e != NULL && e[0] != '\0' && e[0] != '0');
+	}
+	return expanded ? WeightExpandedLength(w) : W_NLETTERS(w);
+}
+
 static int
 rev_eligible(int creator, int sourceside, int sourcesto, const node *n, const weight *w, int unary) {
 	if (!(unary && (creator != size) && (sourceside == LEFT) && (sourcesto != OUT) && (n->sto != OUT)
 	      && !WeightIsOne(w)))
 		return 0;
-	if (W_NLETTERS(w) > rev_cap) { /* the weight is already too long: no more optimization */
+	if (rev_length(w) > rev_cap) { /* the weight is already too long: no more optimization */
 		rev_toolong++;
 		return 0;
 	}
@@ -146,6 +159,7 @@ RevFilterAdd(struct messaggio *m, node *n) {
 		WeightConcat(&revs[k]->weight, MessageWeight(m), &t.h);
 		MessageSetWeight(m, &t.h);
 		rev_applied++;
+		addrev_compositions++;
 	}
 	/* the present storage of the source, when it is a node of this process created here (its
 	   address is then a pointer: StoreBookedAddress), else the one the message carries */
@@ -226,6 +240,7 @@ RevArrive(struct messaggio *m) {
 			continue;
 		WeightConcat(&r->weight, &p->weight, &t.h);
 		rev_applied++;
+		addrev_compositions++;
 		/* unary: the side of p is complete and has only p; p not discharged yet (it can still be
 		   composed: its EOT has not been sent) */
 		if (rev_eligible(p->creator, p->side, p->sto, v, &t.h,

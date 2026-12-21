@@ -727,7 +727,8 @@ OpenStatsFile(void) {
 		        "# wall_epoch time rank loops processed_actions edge_compositions fires one_optimizations failed_compositions graph_nodes hot_nodes cold_nodes nhot pending_actions "
 		        "graph_edges local_pending incoming_pending incoming_buffer_capacity incoming_buffer_pct incoming_buffer_hwm incoming_buffer_hwm_pct "
 		        "incoming_buffer_max_slots incoming_buffer_max_hwm outgoing_pending global_physical_msgs nTickSend nFullSend "
-		        "incoming_buffer_capacity_hwm incoming_buffer_grow_count incoming_buffer_shrink_count incoming_buffer_max_capacity\n");
+		        "incoming_buffer_capacity_hwm incoming_buffer_grow_count incoming_buffer_shrink_count incoming_buffer_max_capacity "
+		        "addrev_compositions\n");
 		fflush(statsfile);
 	}
 }
@@ -789,11 +790,12 @@ WriteStats() {
 		}
 
 		if (statsfile != NULL) {
-			fprintf(statsfile, "%ld %f %d %ld %ld %ld %ld %ld %ld %d %ld %ld %d %d %ld %d %ld %ld %.6f %ld %.6f %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n",
+			fprintf(statsfile, "%ld %f %d %ld %ld %ld %ld %ld %ld %d %ld %ld %d %d %ld %d %ld %ld %.6f %ld %.6f %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld %ld\n",
 			        (long)wall_epoch, now, rank, loops, processed_actions, edge_compositions, fires, one_optimizations, failed_compositions, graph_nodes, hot_nodes, cold_nodes, nhot, pending_actions,
 			        graph_edges, local_pending, incoming_pending, incoming_buffer_capacity, incoming_buffer_pct, pending_buffer_slots_hwm, incoming_buffer_hwm_pct,
 			        incoming_buffer_max_slots, pending_buffer_max_slots_hwm, outgoing_pending, global_physical_msgs, nTickSend, nFullSend,
-			        pending_buffer_capacity_hwm, incoming_buffer_grow_count, incoming_buffer_shrink_count, incoming_buffer_max_capacity);
+			        pending_buffer_capacity_hwm, incoming_buffer_grow_count, incoming_buffer_shrink_count, incoming_buffer_max_capacity,
+			        addrev_compositions);
 			fflush(statsfile);
 		}
 	}
@@ -1794,6 +1796,7 @@ PrintResult() {
 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);
 		printf("(%d) edge compositions   :  %ld\n", rank, edge_compositions);
+		printf("(%d) ADDREV compositions :  %ld\n", rank, addrev_compositions);
 		printf("(%d) fires               :  %ld\n", rank, fires);
 		printf("(%d) trivial             :  %ld optimized\n", rank, one_optimizations);
 		printf("(%d) family reductions   :  %ld\n", rank, family_reductions);
@@ -1801,7 +1804,7 @@ PrintResult() {
 		PrintMessageStats();
 		PrintBookTableStats();
 		printf("(%d) EOT                 :  %ld alone, %ld with an edge (EOTADD)\n", rank, eot_alone, eot_with_edge);
-		printf("(%d) max weight length   :  %ld letters (MAXLETTERS %d)\n", rank, max_weight_length, MAXLETTERS);
+		printf("(%d) max weight length   :  %ld letters (MAXLETTERS %d), %ld written out\n", rank, max_weight_length, MAXLETTERS, max_weight_expanded);
 		printf("(%d) loops               :  %ld\n", rank, lastloop);
 		printf("(%d) computing loops     :  %ld\n", rank, computing_loops);
 		printf("(%d) idle loops          :  %ld (%ld)\n", rank, lidle, idle);
@@ -1855,6 +1858,7 @@ PrintResult() {
 			fprintf(logfile, "(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 			fprintf(logfile, "(%d) cold nodes          :  %ld\n", rank, cold_node_count);
 			fprintf(logfile, "(%d) edge compositions   :  %ld\n", rank, edge_compositions);
+			fprintf(logfile, "(%d) ADDREV compositions :  %ld\n", rank, addrev_compositions);
 			fprintf(logfile, "(%d) fires                :  %ld\n", rank, fires);
 			fprintf(logfile, "(%d) loops                :  %ld\n", rank, lastloop);
 			fprintf(logfile, "(%d) computing Loops      :  %ld\n", rank, computing_loops);
