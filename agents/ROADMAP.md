@@ -104,7 +104,59 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       (contro 19,76 M), peso più lungo 100 lettere, 58 s contro 75 s; cap 64 si ferma oltre 128 lettere. Il
       pavimento di 44,9 M era quello del limite 8: i livelli li decide quali anelli unari si contraggono, e il
       limite su B è una scelta che dipende dall'ordine. Il vero limite è la crescita dei pesi (accumulo degli
-      unari): con pesi corti il limite si potrebbe togliere
+      unari): con pesi corti il limite si potrebbe togliere.
+      Mac, MAXLETTERS=128, 16 rank, altre 8 serie (00:12): default 44,99 / 44,95 / 44,95 / 88,85 / 49,26 / 44,95 /
+      45,10 / 90,07 M, cap16 44,96 / 44,99 / 48,01 / 45,36 / 45,13 / 37,12 / 36,32 / 44,89 M. In tutto con 128
+      lettere: default raddoppia 2 volte su 11, cap16 mai su 11 (e 3 volte scende a 36–37 M): conferma che il
+      raddoppio viene dal limite 8 su B.
+- [ ] I pesi lunghi sono potenze di un solo unario sollevato. dd4 a 1 rank, MAXLETTERS=128, PELCR_REV_CAP=32
+      (233.186 composizioni): tutti gli archi finali con 20 lettere o più hanno la forma !a w(6,4) (!3 w(6,4))^k
+      (a da 5 a 16, fino a 80 lettere): lo stesso w(6,4) a livelli che crescono di 3, e 3 è proprio lo
+      scostamento di w(6,4) (l - 1). Se nell'algebra una catena di questi si può fondere in un solo operatore
+      (scostamento 3k), i pesi restano corti, il limite su B si toglie e il lavoro scende in modo stabile al
+      livello basso (dd5 36,2 M a 1 rank con limite 32). È la regola "safe" sugli unari: da decidere con Marco.
+      Misura (cloud, 2026-12-21, prodotto strumentato): le catene entrano poco nei prodotti. dd4 a 1 rank: 9.072
+      passi dentro catene su 644.173 (1,4 %), catene di 2–7 copie, mai una testa che cancella o annichila; con
+      limite 32: 6.932 su 506.653. Le catene lunghe stanno sugli archi che vanno nel grafo finale e non vengono
+      più moltiplicati: la lettera aggregata non accelera il prodotto, servirebbe solo per la lunghezza.
+      Più semplice: alzare MAXLETTERS (gli archi allocano già solo le loro lettere) e il limite su B.
+      dd5 a 1 rank, limite 8 / 32 / 64 / 128 (MAXLETTERS 128, 128, 256, 256): 45,24 / 36,21 / 36,11 / 36,03 M,
+      peso più lungo 33 / 100 / 161 / 233 lettere, 71–78 s. dd4 con MAXLETTERS=256: limite 32 a 2 / 4 / 4 / 8
+      rank 147.625 / 166.262 / 181.039 / 186.181, limite 64 154–192 k (limite 8: 277–344 k), 72 famiglie, nessun
+      arresto. Read-back con limite 32: test-nd 68/68 e forme normali uguali a REV=0 a 1 e 4 rank.
+      Da provare sul Mac: `MAXLETTERS=256 VARIANTS="default cap32"` a 16 rank, più serie; poi dd6 su iulia.
+      Mac, MAXLETTERS=256, 16 rank, 3 serie (2026-12-21 00:47, 15c1b22): default 46,00 / 44,97 / 44,94 M in 5,6 s,
+      cap32 18,96 / 15,89 / 19,94 M in 3,4 s (134 famiglie, 4,7–5,9 M composizioni/s contro 8,0), picco 3,5 GB
+      contro 4,7. Peso più lungo 155–160 lettere; ADDREV inviati 87–265 mila, "not done (too long)" 3,1–4,0 M.
+      Su più rank cap32 scende sotto il valore a 1 rank (36,2 M). Prossimo: dd6 su iulia con MAXLETTERS=512
+      (margine per pesi più lunghi; nel cloud dd4 con 512 dà gli stessi risultati) e cap32.
+      iulia, dd6 a 256 thread, MAXLETTERS=512, cap32 (2026-12-21 00:50): 626,7 s, 9.999.836.059 composizioni,
+      226 famiglie, picco 2651 GB, 15,96 M/s, max/mean 1,17 (la migliore con limite 8: 755,3 s, 11,995·10⁹,
+      3290 GB). Guadagno del 17 % sul lavoro, meno che su dd5 (2,3–2,8 volte): su dd6 i pezzi da contrarre
+      sono probabilmente più lunghi di 32 lettere. Da provare cap64 e cap128 (con 512 il limite arriva a 256).
+      Seconda run cap32 (01:01): 828,7 s, 11.993.528.833 composizioni, 3243 GB, max/mean 1,40: il livello di
+      prima. Con cap32 dd6 cade su 10,0 o 12,0·10⁹ (una run ciascuno).
+      **cap64 (01:41): 230,4 s, 4.416.937.348 composizioni, 226 famiglie, picco 1640 GB, 19,17 M/s, max/mean
+      1,15**: 3,3 volte più veloce della run migliore con limite 8 (755,3 s), 2,7 volte meno lavoro, metà della
+      memoria. cap128 si è fermato dopo 3,9 s (exit 255, da vedere nel log: probabilmente weight too long oltre
+      512 lettere). Seconda run cap64 (02:19): 227,2 s, 4.136.740.879 composizioni, 1705 GB, max/mean 1,18; cap128
+      di nuovo fermato dopo 4,9 s. Altre tre run cap64 (02:36): 245,3 / 233,2 / 242,5 s, 4,99 / 4,58 / 4,83·10⁹.
+      In tutto cinque run cap64: 227–245 s, 4,1–5,0·10⁹, nessun raddoppio. Cloud, MAXLETTERS=512 e cap 64:
+      test-nd 68/68, forme normali uguali a REV=0 a 1 e 4 rank. Da decidere con Marco: MAXLETTERS=512 e
+      PELCR_REV_CAP=64 come valori normali nei sorgenti.
+      cap128 con MAXLETTERS=1024 (02:37): 190,5 s, 2.078.345.432 composizioni, 1345 GB, 10,91 M/s, max/mean 1,34
+      (una run). Il lavoro dimezza ancora ma ogni composizione costa quasi il doppio (pesi lunghi: record dei
+      messaggi e buffer crescono con MAXLETTERS). Qui la lettera aggregata (catena di unari in una lettera)
+      servirebbe per la lunghezza dei pesi, non per i passi del prodotto
+- [ ] Catene di unari come una lettera sola (strada 2, 2026-12-21; `scripts/patches/catene-unari.patch` su
+      15c1b22, non nei sorgenti; `OUTPUT/addrev-livelli/risultati-catene.txt`). Una catena w(i,l) a m, m+s, ...
+      (s = l-1, almeno 3 copie) è la lettera a m più una coda (L_RUN) all'indice dell'ultima copia; nel prodotto
+      un solo token: "!n" la passa in un passo, il resto ne scioglie la prima copia. Il prodotto è esatto: con il
+      limite misurato sulla parola intera la riduzione è identica a quella senza catene (dd2-dd4, limite 8 e
+      32). Con le catene il peso più lungo è di 4 lettere e il limite su B non scatta più: a 1 rank dd5
+      36.031.372 composizioni in 31 s (prima 45,24 M in 75 s), dd4 232.622; dd4 su 2-8 rank 161-199 k, dd5 a 2
+      rank 9,52 M in 12 s. Read-back: test-nd 68/68, forme normali, costanti, stress. Da provare: Mac a 16 rank
+      e iulia dd6 (`VARIANTS="nocatene catene"`, MAXLETTERS normale)
 - [x] Visore della riduzione passo passo (chat "visore-comparatore", 2026-12-20): due run di dd2 a 1 rank,
       normale e `PELCR_MIRROR=3` (553 e 490 composizioni, uguali fino al passo 50, prima differenza al 51),
       layout fisso per i nodi che non cambiano, nessuna sovrapposizione. `OUTPUT/addrev-livelli/visore/`:

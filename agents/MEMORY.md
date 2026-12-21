@@ -228,6 +228,23 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
   contro p q* diverso da 0). Con la scelta rimandata (n chiede, v risponde, n aspetta) il lavoro non dipende
   più dall'orientamento: a 1 rank dd4 277.096, dd5 44,92 M; forme normali verificate. Per la terminazione su
   più rank un messaggio rimesso in coda va scontato da InCounter (altrimenti la run non finisce).
+- Raddoppio a 16 rank (2026-12-21): nel grafo finale nucleo identico e un anello in più su ogni catena unaria
+  (archi da 25 lettere spezzati in 9 + 16). Viene dal limite di 8 lettere su B (`PELCR_REV_CAP`): con
+  `MAXLETTERS=128` e cap16 il raddoppio non compare in 11 run (default 2 su 11) e il lavoro può scendere a
+  36,2 M; con MAXLETTERS=64 cap16 si ferma a volte (weight too long). A 1 rank, cap 32 e 128 lettere: dd5
+  36.208.752 composizioni, deterministico. I pesi lunghi sono !a w(6,4) (!3 w(6,4))^k (dd4): un solo unario
+  ripetuto a livelli che crescono del suo scostamento; fonderli è la regola safe sugli unari.
+- Le catene di unari entrano in appena l'1,4 % dei passi del prodotto (dd4): la lettera aggregata non vale per la
+  velocità. Conta il limite su B: con `make MAXLETTERS=256` e `PELCR_REV_CAP=32` dd5 a 1 rank 36,2 M, dd4 su più
+  rank 147–186 k (contro 277–344 k col limite 8); forme normali verificate.
+- dd6 su iulia a 256 thread (2026-12-21), `make MAXLETTERS=512`: cap32 626,7 s (10,0·10⁹) e 828,7 s (12,0·10⁹);
+  **cap64 230,4 s, 4,417·10⁹ composizioni, 1640 GB, 226 famiglie** (prima: 755,3 s, 12,0·10⁹, 3290 GB); cap128
+  fermato dopo 3,9 s. Su dd5 a 16 rank (Mac, MAXLETTERS=256) cap32 15,9–19,9 M in 3,4 s contro 45 M in 5,6 s.
+  cap64 in cinque run: 227–245 s, 4,1–5,0·10⁹, stabile. cap128 con MAXLETTERS=1024: 190,5 s, 2,08·10⁹, 1345 GB,
+  ma 10,9 M composizioni/s contro 19: i pesi lunghi costano.
+- Catene di unari come una lettera sola (`scripts/patches/catene-unari.patch`, 2026-12-21): pesi di al più 4
+  lettere, limite su B che non scatta più, prodotto verificato identico (limite misurato sulla parola intera);
+  dd5 a 1 rank 36,03 M in 31 s, a 2 rank 9,52 M in 12 s nel cloud; forme normali verificate.
 
 ### Principi di Marco (vincoli di disegno)
 
