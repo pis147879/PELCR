@@ -79,7 +79,7 @@ CFLAGS    =$(ARCHFLAGS) $(OPTFLAGS)
 CCFLAGS   = $(CFLAGS)
 FFLAGS    = $(OPTFLAGS)
 
-.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd test-lean run nf bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
+.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd test-lean run nf visore bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
 
 default: gcombustion ffi
 
@@ -305,6 +305,15 @@ test-lean: $(BUILDDIR)/$(EXECS)
 	    printf '%s\n' "$$a" | sed 's/^/   lean: /'; printf '%s\n' "$$b" | sed 's/^/   plcr: /'; fi; \
 	done; \
 	echo "test-lean: $$same same, $$diff different"; [ $$diff -eq 0 ]
+
+# make visore FILE=dd2.plcr [A='PELCR_MIRROR=0'] [B=] [FIRES=N] [PATCHES=...] [TITLE=...] [NAME=...]: the
+# step viewer of the reduction, one run or two (A and B: lists of environment variables) on one rank, of a
+# file, an EXPR or a LEANEXPR; HEAD with agents/visore/visore.patch, built once outside the repository;
+# the page is OUTPUT/visore/<name>.html (agents/visore/LEGGIMI.md)
+visore:
+	@$(if $(filter-out undefined,$(origin A)),A='$(A)') $(if $(filter-out undefined,$(origin B)),B='$(B)') \
+	  FILE='$(FILE)' EXPR='$(EXPR)' LEANEXPR='$(LEANEXPR)' FIRES='$(FIRES)' PATCHES='$(PATCHES)' \
+	  $(if $(TITLE),TITLE='$(TITLE)') $(if $(NAME),NAME='$(NAME)') KEEP='$(KEEP)' bash agents/visore/visore.sh
 
 # make bench TESTFILE=dd6.plcr NPS="1 16" LIMIT=3600
 # With PELCR_COLD_SINK=count in the environment the final graph (the cold nodes, about three quarters of

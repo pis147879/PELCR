@@ -10,6 +10,30 @@ il comportamento normale dal 2026-12-20, 490 composizioni). Le due run sono ugua
 passo 51 n13 fa due fire e i nodi nuovi n47 e n48 escono rovesciati in B. Primo ADDREV: passo 148 in B,
 317 in A. Si apre nel browser, anche senza rete.
 
+## Per qualunque termine: `make visore`
+
+    make visore FILE=dd2.plcr                          una run, con i default (PELCR_REV=1)
+    make visore FILE=dd2.plcr A='PELCR_MIRROR=0' B=    due run: A con PELCR_MIRROR=0, B con i default
+    make visore FILE=lean/dd2.lean                     un file nella sintassi di Lean 4
+    make visore EXPR='(\x.(x)x)\y.y'                  un termine (anche LEANEXPR='...')
+    make visore FILE=dd3.plcr FIRES=2000               ogni run si ferma dopo 2000 composizioni
+    make visore FILE=dd3.plcr PATCHES=scripts/patches/catene-unari.patch A='PELCR_RUNS=0' B=
+
+- `A` e `B` sono liste di variabili d'ambiente, come le varianti di `aggregazione.sh`; `PELCR_REV=1` se non
+  dicono altro. Con uno solo dei due la pagina ha un pannello.
+- `agents/visore/visore.sh` (lanciato dal Makefile) prende HEAD con `git archive`, applica `PATCHES` (un
+  esperimento) e poi `visore.patch`, e compila una volta sola in una cartella fuori dal repository
+  (`$TMPDIR/pelcr-visore-<uid>`, oppure `VISOREBUILD`): dentro il repository `git apply` salterebbe i file.
+  Ricompila quando cambiano HEAD, le patch o `Makefile.head`. Le modifiche non committate non ci sono.
+- Ogni run è un `make run` a un rank in quella cartella, con il grafo freddo in memoria e
+  `PELCR_STEPDUMP`; poi `build_viewer.py`. La pagina va in `OUTPUT/visore/<nome>.html` (il nome dice il
+  termine, le patch e le run; `NAME=...` lo sceglie, `TITLE=...` il titolo). I dump si cancellano
+  (`KEEP=1` li tiene, compressi).
+- Misure nel cloud: dd2 con `A='PELCR_MIRROR=0' B=` dà la stessa pagina di `dd2-visore.html` (stessi dati,
+  prima differenza al passo 51) in 8 s compresa la compilazione; dd3 con `catene-unari.patch` e due run nel
+  modo 3 circa un minuto, pagina di 6 MB. Un dump tiene il grafo intero a ogni passo (dd3 con
+  `PELCR_MIRROR=0`: 2 GB): per termini più grandi conviene `FIRES`.
+
 ## File
 
 - `visore.patch`: il dump per passo. Solo per il visore, non va nei sorgenti; funziona a 1 rank.
@@ -17,6 +41,7 @@ passo 51 n13 fa due fire e i nodi nuovi n47 e n48 escono rovesciati in B. Primo 
   numero resta valido; i nodi del costruttore hanno lo stesso numero prima e dopo la creazione (`dvm.c`);
   eventi testuali in `NodeCombustion`, `EotArrival`, `SinkRemove` e `rev.c`; `LvDump` dopo ogni messaggio
   trattato (`combustion.c`), attivato da `PELCR_STEPDUMP=<file>`.
+- `visore.sh`: `make visore` (sopra).
 - `build_viewer.py`: dal dump alla pagina.
 - `viewer.html`: il modello della pagina (canvas). `viewer-svg.html`: la prima versione (SVG, un'istantanea
   completa per passo), con `build_viewer.py --svg`, solo per run piccole.
