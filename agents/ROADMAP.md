@@ -156,7 +156,15 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       32). Con le catene il peso più lungo è di 4 lettere e il limite su B non scatta più: a 1 rank dd5
       36.031.372 composizioni in 31 s (prima 45,24 M in 75 s), dd4 232.622; dd4 su 2-8 rank 161-199 k, dd5 a 2
       rank 9,52 M in 12 s. Read-back: test-nd 68/68, forme normali, costanti, stress. Da provare: Mac a 16 rank
-      e iulia dd6 (`VARIANTS="nocatene catene"`, MAXLETTERS normale)
+      e iulia dd6 (`VARIANTS="nocatene catene"`, MAXLETTERS normale).
+      iulia (2026-12-21 08:38, 5cd8121 + patch): **dd6 a 256 thread 88,2 s, 240.605.546 composizioni, 47,7 GB**,
+      226 famiglie, max/mean 2,60; a 64 rank 123,1 s, 144.857.190, 14,7 GB, max/mean 1,10. Rispetto a cap128
+      (190,5 s, 2,08·10⁹, 1345 GB) 8,6 volte meno lavoro e 28 volte meno memoria; rispetto al 7 dicembre
+      (5529,5 s, 25,5·10⁹) 100 volte meno lavoro. Con così poco lavoro conta il resto (avvio dei rank,
+      sbilanciamento a 256): da misurare a 1, 8, 16 rank per il riferimento sequenziale e il numero di rank
+      migliore. A 32 rank (08:42): 256,3 s, 692.089.792 composizioni, 43,9 GB: il lavoro varia molto con NP
+      (145–692 M). Giro completo dei test: `scripts/prova-catene.sh` (copia di HEAD con la patch, classi A, B, C
+      con e senza catene e confronto, poi C su dd5 e dd6)
 - [x] Visore della riduzione passo passo (chat "visore-comparatore", 2026-12-20): due run di dd2 a 1 rank,
       normale e `PELCR_MIRROR=3` (553 e 490 composizioni, uguali fino al passo 50, prima differenza al 51),
       layout fisso per i nodi che non cambiano, nessuna sovrapposizione. `OUTPUT/addrev-livelli/visore/`:
