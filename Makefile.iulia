@@ -6,6 +6,13 @@ PEXDIR      = pelcrexamples
 ARCH        = LINUX
 BASETYPE    = 'long long'
 MPIR_HOME   = /usr/local
+# Iulia has 128 physical cores and 256 hardware threads.  Keep the
+# benchmark placement as the default, while allowing callers to override it.
+MPIRUNFLAGS ?= --use-hwthread-cpus --map-by hwthread --bind-to hwthread \
+  --mca btl_vader_eager_limit 65536 \
+  --mca btl_vader_max_send_size 65536 \
+  --mca btl_vader_segment_size 536870912 \
+  --mca btl_vader_free_list_max 65536
 CC          = $(MPIR_HOME)/bin/mpicc
 CCP         = $(MPIR_HOME)/bin/mpiCC
 CLINKER     = $(CC)
