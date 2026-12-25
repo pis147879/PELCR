@@ -30,7 +30,9 @@
    by the sink before its target is looked for.  Not for terms with constants or external
    functions, whose arithmetic happens on the cold nodes.  In a frontend (h/channel.h) it takes the
    edges that arrive from the backend after their EOT accounting: the frontend keeps only the counts
-   (or writes the files); in a backend it is ignored. */
+   (or writes the files); in a backend it is ignored.  With PELCR_FRONTEND_SINK=count (h/channel.h) the
+   frontend counts here its own cold edges and adds the counts that the ranks of the backend send at
+   the end of the term (ColdSinkAdd): the edges do not travel at all. */
 
 #ifndef coldsink_h
 #define coldsink_h
@@ -47,5 +49,6 @@ void ColdSinkEdge(struct messaggio *m);      /* an edge toward a cold node (ADD_
 void ColdSinkPrincipal(struct messaggio *m); /* the first edge of the process of the root */
 void ColdSinkEot(void);                      /* an EOT toward a cold node: dropped */
 void ColdSinkClose(void);                    /* end of a term: statistics, root and free variables */
+void ColdSinkAdd(long edges, long nodes, long eots); /* a frontend: what the ranks dropped (frontend sink) */
 
 #endif

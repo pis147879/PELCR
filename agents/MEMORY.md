@@ -61,6 +61,13 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
   fine di un termine è un invariante dei debiti dei lati, non una quiescenza globale.
 - 1e7b1ef: `FunReceiveMessages` riceve il messaggio sondato (`MPI_Improbe` + `MPI_Mrecv`).
 - 0882246 `coldsink.c`: gli archi verso nodi freddi contati e scartati, o scritti in file per il read-back.
+- Frontend sink (2026-12-24, `channel.c`, `h/channel.h`): `PELCR_FRONTEND_SINK=count` nell'ambiente del frontend
+  (nel backend è ignorata, la chiede ogni frontend). Canali che affondano: rank da size + CH_SLOTS + 1 a size +
+  2 CH_SLOTS (`ChannelSinks`); blocchi `CH_SINK` 6 e `CH_DEBTS` 7, tag MPI `CHANNEL_DEBTS_TAG` 21; i debiti di un
+  messaggio stanno solo in `message_debts` (usata dal frontend e dai rank). I contatori del backend sono 20
+  (`SERVE_COUNTERS`, indici 8-19 per il sink). Il frontend con il sink fa anche `cold_sink=count` e somma i
+  conteggi dei rank in `ColdSinkAdd`. Prova: `scripts/prova-fsink.sh` (variabili FILES, NPS, REVS, MODES,
+  TERM_NPS, REPEAT, RB_FILES); un backend fermato non deve lasciare rank vivi (lo script lo controlla).
 - 20d88bc: corretto il difetto di `funNarg`/`funType` non inizializzati (funzioni predefinite).
 
 ### Decisione: contatori separati delle composizioni (2026-12-19)

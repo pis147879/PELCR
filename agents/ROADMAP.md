@@ -1,7 +1,8 @@
 # Roadmap
 
-_Ultimo aggiornamento: 2026-12-21. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
-visore in `agents/visore/`, il frontend Lean, dal 21 dicembre le catene di unari nei sorgenti).
+_Ultimo aggiornamento: 2026-12-24. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
+visore in `agents/visore/`, il frontend Lean, dal 21 dicembre le catene di unari nei sorgenti, dal 24 il frontend
+sink).
 I resoconti con tutti i numeri sono nei documenti del progetto claude.ai "PELCR" (`claude/PELCR-*.md`,
 elenco in `MEMORY.md`); qui stato e passi aperti._
 
@@ -172,6 +173,18 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       lavoro che più rank (anche dd5 nel cloud: 36,0 M a 1 rank contro 9,5 M a 2), e l'orientamento non c'entra
       (dd5 a 1 rank 35,4–36,2 M con mirror 1, 3, lato qualunque, ONEPREF=2; mirror 0 e ONEPREF=1 escono dalla
       memoria del cloud). Da capire con dd4 (1 rank 232.622, 2 rank 160.920–175.805) e il visore.
+      Grafo finale di dd5 (cloud, 2026-12-22, 84eb63a, coldstat): 1 rank 36,03 M composizioni e 14,25 M archi freddi,
+      2 rank 11,34 M e 3,89 M. In entrambi è un albero di catene unarie (14,09 M contro 3,73 M lati con un solo
+      arco entrante, 31.249 lati con cinque, una componente); a 1 rank 9,65 M archi hanno un peso di 25 lettere
+      scritte per intero e 3,38 M di 50, a 2 rank 2,53 M archi hanno la catena intera di 79 lettere. Il lavoro
+      segue il numero di pezzi in cui restano spezzate le catene unarie nel grafo finale (composizioni circa 2,5–3
+      volte gli archi freddi). Prossimo passo: per ogni punto di spezzatura, perché l'ADDREV non c'è stato (nodo
+      freddo, ADDREV già sull'altro lato, lato destro, attesa) con un contatore per motivo, a 1 rank su dd4 e dd5.
+      Giro su iulia con le catene nei sorgenti (2026-12-21 19:22, 84eb63a, `OUTPUT/prova-catene/iulia-20261221-192219`):
+      dd6 C-local 64 rank 259,4 M in 34,8 s, 128 rank 306,7 M in 36,1 s, 256 thread 311,8 M in 98,2 s; dd5 C-local
+      4,98–7,62 M, C-front 3,80–9,45 M a 16–128 rank; dd4 con ADDREV catene/senza 0,38–0,81. Stessi ordini di
+      grandezza della patch (13:58): la variazione è da run a run. Il codice delle catene nei sorgenti è quello
+      della patch (symbolic.c identico; in rev.c lo stesso test, in `rev_length`).
       Giro completo su iulia (`scripts/prova-catene.sh`, 13:58, 78acac5): dd5 con le catene in classe C 3,3–8,7 M
       composizioni a 16–128 rank in 2–5 s; **dd6 C-local 333 M in 39,4 s a 64 rank, 253 M in 40,8 s a 128, 506 M in
       89,0 s a 256**, 0 FAIL. dd4: rev 0 identico con e senza catene, rev 1 tra 0,44 e 0,80 del lavoro.
@@ -191,7 +204,17 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       test-nd 68/68 e nf uguali al riferimento a 1 e 2 rank, `make test-lean` 19 uguali su 19, `make visore`
       (con e senza il lavoro dell'altro agente in HEAD), dd5 cold sink su file: 2289 caratteri interi.
       Il visore (visore.patch) scrive i pesi in `char ws[MAXLENWEIGHT]`: per termini con catene lunghe
-      conviene `WeightToStringBuf` anche lì
+      conviene `WeightToStringBuf` anche lì.
+      Frontend-backend nel cloud (2026-12-21 sera, 29f0f67 più il lavoro non committato dell'altro agente: h/var.h,
+      main.c, io.c, channel.c, scripts/test_classes.sh con un backend nuovo per ogni run del frontend): NP 1 2 4,
+      PELCR_REV 0 e 1. A-front test-nd 68/68 e nf tutti ok; A-const e A-stress (dd2succ a 4 e 8 rank, 10
+      ripetizioni) 33 test, 0 FAIL; B dd3 34 e dd4 72 famiglie, C-front dd4 72, uguali con `PELCR_RUNS=0`
+      (rev 0: rapporto 1,000). dd5 in B a 2 rank: la riduzione 27,9 s, poi il frontend scrive il grafo finale
+      (2.814.333 archi, JSON 4,5 GB) con 605.110 pesi di almeno 2063 caratteri, il più lungo 11.083, tutti interi
+      (senza la correzione dei buffer sarebbero stati troncati); nel cloud la scrittura del GML supera il limite di
+      500 s. `scripts/prova-catene.sh` ha due parti nuove per iulia: dd5front (B su dd5, poi il peso più lungo del
+      JSON) e dd6front (C-front su dd6). Nel lavoro dell'altro agente, in B le colonne ADDREV e one-opt del
+      summary restano 0: `stats` legge `$n.out`, mentre i contatori sono in `$n.log`
 - [ ] A/stress dd2succ fallisce da 16 a 128 rank anche senza catene (prova-catene, 2026-12-21): righe Result
       spezzate o diverse da 256; capire se è solo l'output interfogliato dei rank o un risultato sbagliato
       Giro completo su iulia (2026-12-21 13:58–15:34, `scripts/prova-catene.sh` su 78acac5 + patch, MPIRUNFLAGS
@@ -358,9 +381,43 @@ read-back il 2026-12-09 (`claude/PELCR-frontend-backend.md`, `claude/PELCR-verif
 - [ ] Più canali insieme (pulizia, statistiche e chiavi del costruttore per canale)
 - [ ] Costanti e funzioni esterne (compongono sui nodi freddi)
 - [ ] Formato dei messaggi portabile e frontend remoto; connessioni dirette dai rank per i risultati grandi
-- [ ] Frontend SINK con scarto locale nei rank del backend (oggi gli archi freddi viaggiano fino al frontend anche
-      con `PELCR_COLD_SINK=count`). Disegno in `claude/PELCR-frontend-backend.md`; prima va dimostrato che i debiti
-      di EOT raggruppati per rank non anticipino la fine del termine
+- [x] Frontend SINK con scarto locale nei rank del backend (2026-12-24, su 7512c07; commit da fare sul Mac):
+      `PELCR_FRONTEND_SINK=count` nell'ambiente del frontend (`make run FILE=... BACKEND=...`). Protocollo in
+      `h/channel.h`: il frontend lo chiede con `CH_SINK` dopo `CH_HELLO` e il suo rank diventa quello del canale più
+      `CH_SLOTS` (`ChannelSinks(rk)`: ogni rank lo riconosce dall'indirizzo). Un rank conta e scarta ogni messaggio
+      verso i nodi del frontend (archi, EOT, avvisi) dove nasce, e applica a un suo lotto i debiti che il frontend
+      avrebbe applicato all'arrivo (`message_debts`, la stessa funzione di `frontend_account`): un cambio netto per
+      lato (creatore, chiave, lato). Il lotto va al gateway quando il rank è inattivo da 20 ms o ha 65.536 lati
+      (`MPI_Isend`, tag `CHANNEL_DEBTS_TAG` 21: l'ordine dei lotti di un rank resta); il gateway, se inattivo, lo
+      somma al suo (si annullano +1 e -1 fatti su rank diversi), se occupato manda prima il suo e poi quello così
+      com'è; ogni lotto è un blocco `CH_DEBTS` che il frontend applica intero prima di guardare il bilancio.
+      Perché è sicuro: alla fine di un blocco il bilancio è quello che avrebbe dato il flusso degli archi in un punto
+      in cui ogni rank ha mandato un prefisso del suo flusso; con il lato (non totali +k e -j per rank) uno zero lì è
+      uno zero del flusso, e il +1 di un nodo creato precede nello stesso rank il -1 dell'arco che ha composto.
+      La tabella dei debiti del frontend ora tiene solo i lati sbilanciati (un lato tornato a 0 esce). Contatori del
+      termine (`CH_STATS`, 20 valori): archi, EOT, altri messaggi scartati, byte dei record non mandati, debiti per
+      tipo, cambi netti al gateway e sul canale; il frontend li somma ai suoi in `cold graph out of memory` e stampa
+      `frontend sink` e `frontend sink debts`. Controlli di protocollo nei log: `changes of debts after the end of
+      the term` (frontend) e `still in the batch at the end of the term` (rank): mai visti.
+      Test: `scripts/prova-fsink.sh` (local = `make bench` con `PELCR_COLD_SINK=count`, front = frontend con
+      `PELCR_COLD_SINK=count`, fsink; poi termini ripetuti su un backend, alternati a un frontend senza sink, e
+      read-back con `make nf BACKEND=...`). Nel cloud (2 core, oltre NP=2 con `--oversubscribe`), tutti ok:
+      dd3 e dd4 a NP 1, 2, 4, 8 con PELCR_REV 0 e 1 (98 righe); NP 16, 32, 64 su dd3 e dd4; dd5 a NP 1, 2, 4, 8,
+      16; termini ripetuti a NP 2, 4 (20 run ciascuno), 8 (con dd5), 32; read-back di dd2, 2I, ki, d4 attraverso
+      backend che avevano servito canali con il sink, uguale a quello senza backend. Famiglie uguali nei tre modi;
+      con PELCR_REV=0 gli archi freddi identici (dd3 7.293, dd4 1.584.302); a NP=1 anche le composizioni (dd5
+      36.031.372 composizioni e 14.247.997 archi freddi nei tre modi). Traffico: dd5 a NP=1 80.277 cambi di debito
+      invece di 14,25 M record di archi; dd4 PELCR_REV=0 a NP=1 4.669 invece di 1,58 M; dd5 a NP 2-16 da 1,8 a
+      7,2 M cambi di 24 byte invece di 2,6-5,8 M record di archi (0,47-0,81 GB non mandati). Tempo a lavoro fisso
+      (dd4 PELCR_REV=0, NP=2): front 7,2-8,6 s, CPU del backend 11,5-14,1 s; fsink 6,1-7,0 s, 10,3-12,0 s. A NP=1
+      dd5 il sink costa l'8 % (41,6 contro 38,4 s: l'unico rank fa 28 M cambi di debito, che con front fa il
+      frontend su un altro core). Limiti: il +1 e il -1 di un lato nascono quasi sempre su rank diversi, quindi a
+      NP >= 4 i cambi sono 1-1,45 volte gli archi freddi (record piccoli, nessun messaggio nella coda del
+      frontend); il garbage di un termine (kdd) che continua dopo la sua fine resta un problema noto, anche senza
+      sink. Da fare su iulia (non raggiungibile dal cloud): `FILES=dd5.plcr NPS="16 32 64 128 256" REVS=1
+      TERM_NPS=128 TERM_FILES="dd3.plcr dd4.plcr dd5.plcr" REPEAT=3 scripts/prova-fsink.sh` e `FILES=dd6.plcr
+      NPS="128 256" REVS=1 TERM_NPS= RB_FILES= RUN_LIMIT=7200 LIMIT=7200 scripts/prova-fsink.sh`; poi compilare sul
+      Mac (clang). Risultati del cloud in `OUTPUT/prova-fsink/cloud-20261224.tgz`
 - [x] Frontend con la sintassi di Lean, strada 1, solo la sintassi (Marco, 2026-12-19; non committato, patch in
       `OUTPUT/cloud-transfer/lean-frontend.patch`): `lean.fl`, `lean.y`, `h/lean.h`, scelto dall'estensione `.lean`
       in `#open` e in `make run|nf FILE=lean/x.lean` (anche `LEANEXPR='...'`); `make nf` stampa la forma normale

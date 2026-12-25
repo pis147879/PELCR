@@ -203,6 +203,10 @@ test-nd: gcombustion
 #   make run FILE=dd3.plcr BACKEND=localhost:7070   a frontend: the term evaluated by the backend
 #   make nf FILE=dd2.plcr BACKEND=localhost:7070    ... and its normal form
 #   make test-nd BACKEND=localhost:7070             the read-back tests through the backend
+#   PELCR_FRONTEND_SINK=count make run FILE=dd5.plcr BACKEND=localhost:7070
+#                                                   the ranks of the backend count and drop the cold
+#                                                   edges (h/channel.h; scripts/prova-fsink.sh compares
+#                                                   it with PELCR_COLD_SINK=count and with make bench)
 # Only pure terms and terms with choices for now (no constants and external functions, no FIRES).
 PORT    ?= 7070
 BACKEND ?=

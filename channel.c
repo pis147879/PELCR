@@ -51,6 +51,8 @@ int principal_rank = INITIALIZERPROCESS;
 #define CH_TERM_END 3 /* frontend -> backend: the term is over */
 #define CH_STATS 4    /* backend -> frontend: the counters of the term (count longs) */
 #define CH_BYE 5      /* frontend -> backend: the channel closes */
+#define CH_SINK 6     /* frontend -> backend: the ranks drop the cold edges of this channel (h/channel.h) */
+#define CH_DEBTS 7    /* backend -> frontend: count records ch_debt, the net debts of a batch of one rank */
 
 typedef struct ch_header {
 	int type;
@@ -75,6 +77,15 @@ static char *in_buf = NULL;
 static size_t in_len = 0, in_cap = 0;
 
 static long ch_records_out = 0, ch_records_in = 0;
+
+/* a change of a debt of the frontend, as a rank that sinks sends it (CH_DEBTS) */
+typedef struct ch_debt {
+	long key;
+	int creator;
+	int side;
+	int delta;
+	int pad;
+} ch_debt;
 
 static void serve_close(const char *why);
 static void ch_close_block(void);
@@ -327,7 +338,8 @@ debt_hash(int creator, long key, int side) {
 	return z ^ (z >> 31);
 }
 
-static debt *
+/* the slot of the side (creator, key, side), new with balance 0 if it was not there */
+static unsigned long
 debt_find(int creator, long key, int side) {
 	unsigned long i;
 
@@ -343,10 +355,8 @@ debt_find(int creator, long key, int side) {
 		}
 		debts_used = 0;
 		for (j = 0; j < oldcap; j++)
-			if (old[j].used) {
-				debt *d = debt_find(old[j].creator, old[j].key, old[j].side);
-				d->balance = old[j].balance;
-			}
+			if (old[j].used)
+				debts[debt_find(old[j].creator, old[j].key, old[j].side)].balance = old[j].balance;
 		free(old);
 	}
 	for (i = debt_hash(creator, key, side) % (unsigned long)debts_cap;; i = (i + 1) % (unsigned long)debts_cap) {
@@ -358,16 +368,38 @@ debt_find(int creator, long key, int side) {
 			d->side = side;
 			d->balance = 0;
 			debts_used++;
-			return d;
+			return i;
 		}
 		if ((d->creator == creator) && (d->key == key) && (d->side == side))
-			return d;
+			return i;
 	}
+}
+
+/* a side whose balance is back to 0 leaves the table (a side that is not there has balance 0), so the
+   table holds only the unbalanced sides; linear probing: the slots after it move back */
+static void
+debt_remove(unsigned long i) {
+	unsigned long j = i, h, cap = (unsigned long)debts_cap;
+
+	for (;;) {
+		j = (j + 1) % cap;
+		if (!debts[j].used)
+			break;
+		h = debt_hash(debts[j].creator, debts[j].key, debts[j].side) % cap;
+		/* the slot j can fill the hole i when its home h is not in (i, j] (cyclically) */
+		if ((i <= j) ? ((h <= i) || (h > j)) : ((h <= i) && (h > j))) {
+			debts[i] = debts[j];
+			i = j;
+		}
+	}
+	debts[i].used = 0;
+	debts_used--;
 }
 
 static void
 debt_add(int creator, long key, int side, int delta) {
-	debt *d = debt_find(creator, key, side);
+	unsigned long i = debt_find(creator, key, side);
+	debt *d = &debts[i];
 	int before = d->balance;
 
 	d->balance += delta;
@@ -375,6 +407,8 @@ debt_add(int creator, long key, int side, int delta) {
 		unbalanced++;
 	else if ((before != 0) && (d->balance == 0))
 		unbalanced--;
+	if (d->balance == 0)
+		debt_remove(i);
 }
 
 static void
@@ -385,32 +419,328 @@ debts_reset(void) {
 	debt_initial = debt_created = debt_moved = debt_eot = 0;
 }
 
-/* a message that the frontend receives from the backend */
+/* the changes of the debts of the frontend that a message to the frontend makes: applied by the
+   frontend when the message arrives (frontend_account), or by the rank that drops the message when
+   the channel sinks (sink_take): the same function for both */
+#define DEBT_CREATED 0 /* +1: the other side of a cold node created by the backend, its other edge there */
+#define DEBT_MOVED 1   /* -1: an optimization of one moved into the frontend the edge PLUS of a side */
+#define DEBT_EOT 2     /* -1: the EOT of a side (EOT_TAG, or EOTADD_TAG with an edge) */
+
+typedef void (*debt_fn)(int creator, long key, int side, int delta, int kind);
+
 static void
-frontend_account(struct messaggio *m) {
+message_debts(const struct messaggio *m, debt_fn add) {
 	switch (m->tpy) {
 		case EOT_TAG:
-			debt_add(m->vsource.creator, (long)m->vsource.source, m->side, -1);
-			debt_eot++;
+			add(m->vsource.creator, (long)m->vsource.source, m->side, -1, DEBT_EOT);
 			break;
 		case ADD_TAG:
 		case EOTADD_TAG:
 			if (m->vtarget.sign & CH_CREATED) {
-				if (m->vtarget.sign & CH_OTHER_BACKEND) {
-					debt_add(m->vsource.creator, (long)m->vsource.source, !m->vsource.side, +1);
-					debt_created++;
-				}
-			} else {
-				/* an optimization of one: the edge PLUS of the source side is now here */
-				debt_add(m->vsource.creator, (long)m->vsource.source, m->vsource.side, -1);
-				debt_moved++;
-			}
-			if (m->tpy == EOTADD_TAG) {
-				debt_add(m->vtarget.creator, (long)m->vtarget.source, m->side, -1);
-				debt_eot++;
-			}
+				if (m->vtarget.sign & CH_OTHER_BACKEND)
+					add(m->vsource.creator, (long)m->vsource.source, !m->vsource.side, +1, DEBT_CREATED);
+			} else /* an optimization of one: the edge PLUS of the source side is now in the frontend */
+				add(m->vsource.creator, (long)m->vsource.source, m->vsource.side, -1, DEBT_MOVED);
+			if (m->tpy == EOTADD_TAG)
+				add(m->vtarget.creator, (long)m->vtarget.source, m->side, -1, DEBT_EOT);
 			break;
 	}
+}
+
+static void
+frontend_debt(int creator, long key, int side, int delta, int kind) {
+	debt_add(creator, key, side, delta);
+	if (kind == DEBT_CREATED)
+		debt_created++;
+	else if (kind == DEBT_MOVED)
+		debt_moved++;
+	else
+		debt_eot++;
+}
+
+/* a message that the frontend receives from the backend */
+static void
+frontend_account(struct messaggio *m) {
+	message_debts(m, frontend_debt);
+}
+
+/* ------------------------------------------------------------------------------------------- */
+/* the frontend sink: a rank of the backend drops the messages to a sinking channel (h/channel.h)
+   and keeps their debts in a batch: one net change for each side, sent as one block */
+
+#ifndef SINK_BATCH
+#define SINK_BATCH 65536 /* sides in the batch of a rank: sent at once when there are so many */
+#endif
+#ifndef SINK_GATEWAY_BATCH
+#define SINK_GATEWAY_BATCH (1L << 20) /* ... of the gateway, which adds to it the batches of the other ranks */
+#endif
+#ifndef SINK_IDLE_US
+#define SINK_IDLE_US 20000.0 /* an idle rank sends its batch at most this often (microseconds) */
+#endif
+
+typedef struct sink_entry {
+	long key;
+	int creator;
+	int side;
+	int delta;
+	int used;
+} sink_entry;
+
+static sink_entry *sink_tab = NULL;
+static long sink_cap = 0, sink_used = 0;
+static int sink_chan = -1;        /* the channel of the batch */
+static double sink_last = 0.0;    /* the last batch sent */
+
+/* the counters of a term on this rank (CH_STATS) */
+static long sink_edges = 0, sink_eots = 0, sink_other = 0; /* messages dropped: ADD/EOTADD, EOT, others */
+static long sink_bytes = 0;                                /* the bytes of their records (MessagePack) */
+static long sink_debts[3] = {0, 0, 0};                     /* changes of debts, by kind (DEBT_*) */
+static long sink_records = 0, sink_batches = 0;            /* net changes sent to the gateway, in batches */
+static long sink_ch_records = 0, sink_ch_blocks = 0;       /* the gateway: net changes written on the channel */
+static long sink_created_other = 0, sink_created_both = 0; /* edges of cold nodes created here */
+
+/* the gateway: Isend of the other ranks still in flight */
+static MPI_Request *sink_req = NULL;
+static char **sink_reqbuf = NULL;
+static int sink_nreq = 0, sink_capreq = 0;
+
+static double now_seconds(void);
+
+static void
+sink_tab_grow(void) {
+	sink_entry *old = sink_tab;
+	long oldcap = sink_cap, j;
+
+	sink_cap = (sink_cap == 0) ? 2 * SINK_BATCH : 2 * sink_cap;
+	sink_tab = (sink_entry *)calloc((size_t)sink_cap, sizeof(sink_entry));
+	if (sink_tab == NULL) {
+		fprintf(stderr, "(%d) PELCR backend: no memory for the batch of debts\n", rank);
+		exit(-1);
+	}
+	sink_used = 0;
+	for (j = 0; j < oldcap; j++)
+		if (old[j].used) {
+			unsigned long i;
+			for (i = debt_hash(old[j].creator, old[j].key, old[j].side) % (unsigned long)sink_cap; sink_tab[i].used;
+			     i = (i + 1) % (unsigned long)sink_cap)
+				;
+			sink_tab[i] = old[j];
+			sink_used++;
+		}
+	free(old);
+}
+
+static void
+sink_add(int creator, long key, int side, int delta) {
+	unsigned long i;
+
+	if (2 * (sink_used + 1) > sink_cap)
+		sink_tab_grow();
+	for (i = debt_hash(creator, key, side) % (unsigned long)sink_cap;; i = (i + 1) % (unsigned long)sink_cap) {
+		sink_entry *e = &sink_tab[i];
+		if (!e->used) {
+			e->used = 1;
+			e->creator = creator;
+			e->key = key;
+			e->side = side;
+			e->delta = delta;
+			sink_used++;
+			break;
+		}
+		if ((e->creator == creator) && (e->key == key) && (e->side == side)) {
+			e->delta += delta;
+			break;
+		}
+	}
+}
+
+static void
+sink_debt(int creator, long key, int side, int delta, int kind) {
+	sink_add(creator, key, side, delta);
+	sink_debts[kind]++;
+}
+
+/* the gateway: a batch of debts goes on the channel as one block, if its channel is still open */
+static void
+sink_deliver(int chan, int n, const ch_debt *r) {
+	if ((ch_fd >= 0) && (chan == ch_rank)) {
+		ch_put_block(CH_DEBTS, n, r, (long)n * (long)sizeof(ch_debt));
+		sink_ch_records += n;
+		sink_ch_blocks++;
+	} else
+		ch_dropped += n;
+}
+
+static void sink_flush(void);
+
+/* the gateway and the batch of another rank.  Idle, it adds the batch to its own one, which it sends
+   whole, so that the changes of a side made on two ranks (a +1 here, its -1 there) cancel before the
+   channel; busy, it does not spend its time on that: it sends its own batch, then the other one as it
+   is (in this order: the batches of each rank reach the channel in the order in which they came).
+   The frontend still sees, at the end of each block, the balances of the stream of edges at a point
+   where every rank has sent a prefix of its stream (its batches up to one), which is safe
+   (h/channel.h) */
+static void
+sink_absorb(int chan, int n, const ch_debt *r, int idle) {
+	int i;
+
+	if ((ch_fd < 0) || (chan != ch_rank)) {
+		ch_dropped += n; /* a channel that closed */
+		return;
+	}
+	if (((sink_chan != chan) || !idle) && (sink_used > 0))
+		sink_flush();
+	if (!idle) {
+		sink_deliver(chan, n, r);
+		return;
+	}
+	sink_chan = chan;
+	for (i = 0; i < n; i++)
+		sink_add(r[i].creator, r[i].key, r[i].side, r[i].delta);
+}
+
+/* the batch of this rank, to the frontend of its channel: the sides whose net change is not 0 */
+static void
+sink_flush(void) {
+	long i;
+	int n = 0;
+	char *buf;
+	ch_debt *r;
+
+	sink_last = now_seconds();
+	if (sink_used == 0)
+		return;
+	buf = (char *)malloc(2 * sizeof(int) + (size_t)sink_used * sizeof(ch_debt));
+	if (buf == NULL) {
+		fprintf(stderr, "(%d) PELCR backend: no memory for a batch of debts\n", rank);
+		exit(-1);
+	}
+	r = (ch_debt *)(buf + 2 * sizeof(int));
+	for (i = 0; i < sink_cap; i++)
+		if (sink_tab[i].used) {
+			if (sink_tab[i].delta != 0) {
+				r[n].key = sink_tab[i].key;
+				r[n].creator = sink_tab[i].creator;
+				r[n].side = sink_tab[i].side;
+				r[n].delta = sink_tab[i].delta;
+				r[n].pad = 0;
+				n++;
+			}
+			sink_tab[i].used = 0;
+		}
+	sink_used = 0;
+	if (n == 0) {
+		free(buf);
+		return;
+	}
+	if (rank == CH_GATEWAY) {
+		sink_deliver(sink_chan, n, r);
+		free(buf);
+		return;
+	}
+	sink_records += n;
+	sink_batches++;
+	/* to the gateway, after the batches sent before it (MPI keeps their order) */
+	memcpy(buf, &sink_chan, sizeof(int));
+	memcpy(buf + sizeof(int), &n, sizeof(int));
+	if (sink_nreq == sink_capreq) {
+		sink_capreq = (sink_capreq == 0) ? 16 : 2 * sink_capreq;
+		sink_req = (MPI_Request *)realloc(sink_req, (size_t)sink_capreq * sizeof(MPI_Request));
+		sink_reqbuf = (char **)realloc(sink_reqbuf, (size_t)sink_capreq * sizeof(char *));
+		if ((sink_req == NULL) || (sink_reqbuf == NULL)) {
+			fprintf(stderr, "(%d) PELCR backend: no memory for the batches in flight\n", rank);
+			exit(-1);
+		}
+	}
+	MPI_Isend(buf, (int)(2 * sizeof(int) + (size_t)n * sizeof(ch_debt)), MPI_BYTE, CH_GATEWAY, CHANNEL_DEBTS_TAG,
+	          MPI_COMM_WORLD, &sink_req[sink_nreq]);
+	sink_reqbuf[sink_nreq++] = buf;
+}
+
+/* a message toward a node of a sinking channel: its debts in the batch, then it is dropped */
+static void
+sink_take(struct messaggio *m, int chan) {
+	if ((sink_chan != chan) && (sink_used > 0))
+		sink_flush(); /* a batch of another channel (a closed one) */
+	sink_chan = chan;
+	message_debts(m, sink_debt);
+	switch (m->tpy) {
+		case ADD_TAG:
+		case EOTADD_TAG:
+			sink_edges++;
+			if (m->vtarget.sign & CH_CREATED) {
+				if (m->vtarget.sign & CH_OTHER_BACKEND)
+					sink_created_other++;
+				else
+					sink_created_both++;
+			}
+			break;
+		case EOT_TAG:
+			sink_eots++;
+			break;
+		default:
+			sink_other++; /* COLD_TAG: the frontend does nothing with it */
+	}
+	sink_bytes += (long)(sizeof(int) + MESSAGE_FIXED + W_BYTES(MessageWeight(m)));
+	MessageFreeWeight(m);
+}
+
+/* each turn of ServeLoop: the gateway takes the batches of the other ranks, every rank sends its
+   batch when it is large, or when it is idle (so the last debts of a term always arrive) */
+static void
+sink_tick(int idle) {
+	int k;
+
+	if (rank == CH_GATEWAY)
+		for (;;) {
+			static char *rb = NULL;
+			static int rbcap = 0;
+			int flag = 0, bytes, chan, n;
+			MPI_Message mm;
+			MPI_Status st;
+			MPI_Improbe(MPI_ANY_SOURCE, CHANNEL_DEBTS_TAG, MPI_COMM_WORLD, &flag, &mm, &st);
+			if (!flag)
+				break;
+			MPI_Get_count(&st, MPI_BYTE, &bytes);
+			if (bytes > rbcap) {
+				rbcap = bytes;
+				rb = (char *)realloc(rb, (size_t)rbcap);
+				if (rb == NULL) {
+					fprintf(stderr, "(%d) PELCR backend: no memory for a batch of debts\n", rank);
+					exit(-1);
+				}
+			}
+			MPI_Mrecv(rb, bytes, MPI_BYTE, &mm, &st);
+			memcpy(&chan, rb, sizeof(int));
+			memcpy(&n, rb + sizeof(int), sizeof(int));
+			sink_absorb(chan, n, (const ch_debt *)(rb + 2 * sizeof(int)), idle);
+		}
+	for (k = 0; k < sink_nreq;) {
+		int done = 0;
+		MPI_Test(&sink_req[k], &done, MPI_STATUS_IGNORE);
+		if (done) {
+			free(sink_reqbuf[k]);
+			sink_req[k] = sink_req[--sink_nreq];
+			sink_reqbuf[k] = sink_reqbuf[sink_nreq];
+		} else
+			k++;
+	}
+	if ((sink_used >= ((rank == CH_GATEWAY) ? SINK_GATEWAY_BATCH : SINK_BATCH))
+	    || ((sink_used > 0) && idle && (1e6 * (now_seconds() - sink_last) >= SINK_IDLE_US)))
+		sink_flush();
+}
+
+int
+ChannelFrontendSink(void) {
+	const char *v = getenv("PELCR_FRONTEND_SINK");
+
+	if ((v == NULL) || (v[0] == '\0') || (strcmp(v, "0") == 0) || (strcmp(v, "off") == 0))
+		return 0;
+	if (strcmp(v, "count") != 0) {
+		fprintf(stderr, "PELCR_FRONTEND_SINK=%s: only count is known, so no frontend sink\n", v);
+		return 0;
+	}
+	return 1;
 }
 
 /* ------------------------------------------------------------------------------------------- */
@@ -431,6 +761,10 @@ ChannelRoute(struct messaggio *m, int dest) {
 		return -1;
 	}
 	if ((pelcr_role == PELCR_BACKEND) && (dest >= size)) {
+		if (ChannelSinks(dest)) { /* the frontend sink: counted and dropped here, its debts kept */
+			sink_take(m, dest);
+			return -1;
+		}
 		if (rank != CH_GATEWAY)
 			return CH_GATEWAY;
 		ChannelForward(m);
@@ -480,9 +814,27 @@ serve_listen(int port) {
 	fflush(stdout);
 }
 
+/* the changes of debts still in the batch of this rank (not 0): none at the end of a term */
+static long
+sink_pending(void) {
+	long i, n = 0;
+
+	for (i = 0; i < sink_cap; i++)
+		if (sink_tab[i].used && (sink_tab[i].delta != 0))
+			n++;
+	return n;
+}
+
 /* the counters of a term on this rank, then zero */
 static void
 serve_counters(long *c) {
+	long pending = sink_pending();
+
+	if (pending > 0) /* the end of the term came before the debts of this rank: a fault of the protocol */
+	{
+		printf("(%d) frontend sink: %ld changes of debts still in the batch at the end of the term\n", rank, pending);
+		fflush(stdout);
+	}
 	c[0] = edge_compositions;
 	c[1] = fires;
 	c[2] = one_optimizations;
@@ -491,14 +843,31 @@ serve_counters(long *c) {
 	c[5] = processed_actions;
 	c[6] = addrev_compositions;
 	c[7] = failed_compositions;
+	/* the frontend sink (h/channel.h) */
+	c[8] = sink_edges;
+	c[9] = sink_eots;
+	c[10] = sink_other;
+	c[11] = sink_bytes;
+	c[12] = sink_debts[DEBT_CREATED];
+	c[13] = sink_debts[DEBT_MOVED];
+	c[14] = sink_debts[DEBT_EOT];
+	c[15] = sink_records;
+	c[16] = sink_batches;
+	c[17] = sink_created_other + sink_created_both / 2; /* cold nodes created (both edges sent from here) */
+	c[18] = sink_ch_records;
+	c[19] = sink_ch_blocks;
 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
 	addrev_compositions = failed_compositions = 0;
+	sink_edges = sink_eots = sink_other = sink_bytes = sink_records = sink_batches = 0;
+	sink_ch_records = sink_ch_blocks = 0;
+	sink_debts[0] = sink_debts[1] = sink_debts[2] = 0;
+	sink_created_other = sink_created_both = 0;
 	/* the keys of the graph builder are addresses of the frontend: the next term reuses them */
 	table_idestroy(BookTable[size]);
 	table_init(BookTable[size]);
 }
 
-#define SERVE_COUNTERS 8
+#define SERVE_COUNTERS 20
 
 static void
 serve_term_end(void) {
@@ -521,6 +890,11 @@ serve_term_end(void) {
 	       rank, total[0], total[3], total[4], ch_dropped);
 	printf("(%d) term composition breakdown: ordinary %ld, ADDREV %ld, one-optimizations %ld, failed %ld\n", rank,
 	       total[0], total[6], total[2], total[7]);
+	if (total[8] + total[9] + total[10] > 0)
+		printf("(%d) frontend sink: %ld edges, %ld EOT, %ld other messages dropped on the ranks (%ld bytes of records); "
+		       "debts +%ld -%ld -%ld, %ld net changes to the gateway in %ld batches, %ld on the channel in %ld blocks\n",
+		       rank, total[8], total[9], total[10], total[11], total[12], total[13], total[14], total[15], total[16],
+		       total[18], total[19]);
 	fflush(stdout);
 }
 
@@ -557,6 +931,12 @@ serve_blocks(void) {
 			}
 		} else if (h.type == CH_TERM_END)
 			serve_term_end();
+		else if ((h.type == CH_SINK) && !ChannelSinks(ch_rank)) {
+			/* the frontend sink: the nodes of the frontend are now in the sinking range (h/channel.h) */
+			ch_rank += CH_SLOTS;
+			printf("(%d) channel rank %d: the ranks drop its cold edges (frontend sink)\n", rank, ch_rank);
+			fflush(stdout);
+		}
 		else if (h.type == CH_BYE) {
 			serve_close("bye");
 			return;
@@ -608,6 +988,8 @@ void
 ServeLoop(int port) {
 	principal_rank = -1; /* the root of a term is in its frontend */
 	OpenFileInitStruct();
+	if ((rank == CH_GATEWAY) && (getenv("PELCR_FRONTEND_SINK") != NULL))
+		printf("(%d) PELCR_FRONTEND_SINK is ignored in a backend: each frontend asks for it\n", rank);
 	if (rank == CH_GATEWAY)
 		serve_listen(port);
 	for (;;) {
@@ -627,6 +1009,7 @@ ServeLoop(int port) {
 		}
 		FunReceiveMessages();
 		FunInteraction();
+		sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
 		if (rank == CH_GATEWAY)
 			ch_flush(0);
 		if ((pending_actions == 0) && (local_pending == 0))
@@ -674,6 +1057,9 @@ frontend_connect(const char *address) {
 
 static long backend_counters[SERVE_COUNTERS];
 static int backend_counters_in = 0;
+static int frontend_sink = 0;                                  /* PELCR_FRONTEND_SINK=count */
+static long fsink_records = 0, fsink_plus = 0, fsink_minus = 0; /* CH_DEBTS of the term */
+static int frontend_over = 0; /* the term is over: CH_TERM_END sent, its counters awaited */
 
 /* the messages in the queue of the frontend: processed (they may push others, all local) */
 static void
@@ -713,8 +1099,25 @@ frontend_read_block(void) {
 			if (pending_actions >= CH_BLOCK_RECORDS)
 				frontend_drain(); /* a big block (an old backend): the queue has a maximum */
 		}
+	} else if (h.type == CH_DEBTS) {
+		/* the net debts of a batch of one rank (the frontend sink): the whole block before the balance
+		   is looked at (frontend_term) */
+		const ch_debt *r = (const ch_debt *)payload;
+		int i;
+		if (frontend_over) /* the balance was zero: no change may come after it (a fault of the protocol) */
+			printf("(%d) PELCR frontend: %d changes of debts after the end of the term\n", rank, h.count);
+		for (i = 0; i < h.count; i++) {
+			debt_add(r[i].creator, r[i].key, r[i].side, r[i].delta);
+			if (r[i].delta > 0)
+				fsink_plus += r[i].delta;
+			else
+				fsink_minus -= r[i].delta;
+		}
+		fsink_records += h.count;
 	} else if (h.type == CH_STATS) {
-		memcpy(backend_counters, payload, sizeof(backend_counters));
+		memset(backend_counters, 0, sizeof(backend_counters));
+		memcpy(backend_counters, payload,
+		       ((size_t)h.bytes < sizeof(backend_counters)) ? (size_t)h.bytes : sizeof(backend_counters));
 		backend_counters_in = 1;
 	}
 }
@@ -744,8 +1147,10 @@ frontend_term(void) {
 	ch_put_block(CH_TERM_END, 0, NULL, 0);
 	ch_flush(1);
 	backend_counters_in = 0;
+	frontend_over = 1;
 	while (!backend_counters_in)
 		frontend_read_block();
+	frontend_over = 0;
 
 	printf("(%d) finished - collecting results\n", rank);
 	printf("(%d) elapsed time        :  %.3f s\n", rank, now_seconds() - t0);
@@ -764,10 +1169,22 @@ frontend_term(void) {
 	printf("(%d) debts of EOT        :  %ld initial, %ld from created nodes, %ld moved here by one, %ld EOT "
 	       "received\n",
 	       rank, debt_initial, debt_created, debt_moved, debt_eot);
+	if (frontend_sink) {
+		/* the cold edges counted and dropped by the ranks: added to those of the frontend (ColdSinkClose) */
+		printf("(%d) frontend sink       :  %ld edges, %ld EOT, %ld other messages dropped by the backend (%ld bytes "
+		       "of records not sent)\n",
+		       rank, backend_counters[8], backend_counters[9], backend_counters[10], backend_counters[11]);
+		printf("(%d) frontend sink debts :  backend +%ld created, -%ld moved, -%ld EOT; %ld net changes to the "
+		       "gateway in %ld batches; received %ld net changes in %ld blocks (+%ld -%ld)\n",
+		       rank, backend_counters[12], backend_counters[13], backend_counters[14], backend_counters[15],
+		       backend_counters[16], fsink_records, backend_counters[19], fsink_plus, fsink_minus);
+		ColdSinkAdd(backend_counters[8], backend_counters[17], backend_counters[9]);
+	}
 	fflush(stdout);
 	read_back(principal);
 	debts_reset();
 	ch_records_in = ch_records_out = 0;
+	fsink_records = fsink_plus = fsink_minus = 0;
 }
 
 void
@@ -786,8 +1203,16 @@ FrontendMain(const char *address) {
 		size = h.count;
 		rank = (int)r; /* the rank of this channel (h/channel.h) */
 	}
+	if (ChannelFrontendSink()) {
+		/* the frontend sink: asked before the first term; the nodes of this frontend are in the sinking range */
+		ch_put_block(CH_SINK, 0, NULL, 0);
+		ch_flush(1);
+		rank += CH_SLOTS;
+		frontend_sink = 1;
+	}
 	principal_rank = rank;
-	printf("(%d) frontend of a backend of %d ranks at %s\n", rank, size, address);
+	printf("(%d) frontend of a backend of %d ranks at %s%s\n", rank, size, address,
+	       frontend_sink ? ": the ranks count and drop the cold edges (PELCR_FRONTEND_SINK=count)" : "");
 	fflush(stdout);
 
 	while (parse_status != MAXNUMCOST + 1) {

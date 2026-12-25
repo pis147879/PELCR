@@ -43,6 +43,14 @@ void
 ColdSinkInit(void) {
 	const char *v = getenv("PELCR_COLD_SINK");
 
+	if ((pelcr_role == PELCR_FRONTEND) && ChannelFrontendSink()) {
+		/* the frontend sink (h/channel.h): the ranks drop the edges, so the frontend only counts */
+		if ((v != NULL) && (v[0] != '\0') && (strcmp(v, "count") != 0))
+			printf("(%d) PELCR_COLD_SINK=%s is ignored: with PELCR_FRONTEND_SINK=count the edges are only counted\n",
+			       rank, v);
+		cold_sink = COLD_SINK_COUNT;
+		return;
+	}
 	if ((v == NULL) || (v[0] == '\0'))
 		return;
 	if (pelcr_role == PELCR_BACKEND) {
@@ -141,6 +149,13 @@ ColdSinkPrincipal(struct messaggio *m) {
 void
 ColdSinkEot(void) {
 	sink_eots++;
+}
+
+void
+ColdSinkAdd(long edges, long nodes, long eots) {
+	sink_edges += edges;
+	sink_nodes += nodes;
+	sink_eots += eots;
 }
 
 void
