@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# Compare the pre-frontend/backend implementation with the current one.
+# The baseline is archived into a temporary directory; no branch or worktree is changed.
+set -u
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+EXAMPLES_DIR="${EXAMPLES_DIR:-$ROOT_DIR/pelcrexamples}"
+OUT_DIR="${OUT_DIR:-$ROOT_DIR/LOGS/architecture-compare-$(date +%Y%m%d-%H%M%S)}"
+BASELINE_REF="${BASELINE_REF:-2978254^}"
+TIMEOUT="${TIMEOUT:-100}"
+TIMEOUT_KILL_AFTER="${TIMEOUT_KILL_AFTER:-10}"
+BASELINE_NP="${BASELINE_NP:-256}"
+WORKERS="${WORKERS:-1}"
+BACKEND_NP="${BACKEND_NP:-256}"
+SINK_MODE="${SINK_MODE:-fsink}"
+GMP_EXE="${GMP_EXE:-}"
+GMP_SHARED="${GMP_SHARED:-}"
+MACHINE="${MACHINE:-$(hostname -s 2>/dev/null || hostname)}"
+MPIRUNFLAGS="${MPIRUNFLAGS:---use-hwthread-cpus --map-by hwthread --bind-to hwthread --mca btl_vader_eager_limit 65536 --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912 --mca btl_vader_free_list_max 65536}"
+
+BASELINE_DIR="$OUT_DIR/baseline-checkout"
+BASELINE_SUMMARY="$OUT_DIR/baseline.csv"
+CURRENT_DIR="$OUT_DIR/current"
+COMPARE="$OUT_DIR/comparison.csv"
+
+mkdir -p "$OUT_DIR"
+printf 'baseline_ref=%s\ntimeout=%s\nbaseline_np=%s\nbackend_np=%s\nworkers=%s\nmachine=%s\n' \
+  "$BASELINE_REF" "$TIMEOUT" "$BASELINE_NP" "$BACKEND_NP" "$WORKERS" "$MACHINE" > "$OUT_DIR/info.txt"
+
+case "$BASELINE_NP:$BACKEND_NP:$WORKERS" in
+  *[!0-9:]*|*::*|0:*|*:0:*|*:0) echo 'NP and WORKERS must be positive integers' >&2; exit 2;;
+esac
+[ -x "$ROOT_DIR/build/combustion.linux" ] || { echo "missing current executable: $ROOT_DIR/build/combustion.linux" >&2; exit 1; }
+
+needs_direct() {
+  local file="$1"
+  grep -Eq '(^|[^[:alnum:]_])#(uselib|use|include|xcall)([^[:alnum:]_]|$)' "$file" && return 0
+  grep -Eq '(^|[^[:alnum:]_])xfunction[[:space:]]*\(' "$file" && return 0
+  grep -Eq '(^|[^[:alnum:]_])(not|Not|succ|Succ|pred|Pred|iszero|add|Add|mult|Mult|and|And|or|Or)[[:space:]]*\(' "$file" && return 0
+  grep -Eq '(^|[^[:alnum:]_])[>][[:space:]]*\(' "$file" && return 0
+  return 1
+}
+
+family_sum() { awk '/family reductions/ { f += $NF } END { print f + 0 }' "$1" 2>/dev/null; }
+
+printf 'file,machine,mode,np,status,real_seconds,family_sum,log\n' > "$BASELINE_SUMMARY"
+
+echo "Archiving baseline $BASELINE_REF"
+mkdir -p "$BASELINE_DIR"
+git -C "$ROOT_DIR" archive "$BASELINE_REF" | tar -x -C "$BASELINE_DIR"
+[ -e "$BASELINE_DIR/Makefile.head" ] || ln -s Makefile.iulia "$BASELINE_DIR/Makefile.head"
+echo "Building baseline in $BASELINE_DIR"
+(cd "$BASELINE_DIR" && make --no-print-directory gcombustion) > "$OUT_DIR/baseline-build.log" 2>&1 || {
+  echo "baseline build failed; see $OUT_DIR/baseline-build.log" >&2
+  exit 1
+}
+BASELINE_EXE="$BASELINE_DIR/build/combustion.linux"
+[ -x "$BASELINE_EXE" ] || { echo "missing baseline executable: $BASELINE_EXE" >&2; exit 1; }
+
+run_baseline() {
+  local file="$1" base dir log start end rc status np mpi_input
+  base="$(basename "$file" .plcr)"
+  dir="$OUT_DIR/baseline-runs/$base"
+  log="$dir/$base.log"
+  mkdir -p "$dir"
+  start="$(date +%s.%N)"
+  mpi_input="#setdir \"pelcrexamples\" ; #open \"$(basename "$file")\""
+  printf '%s\n' "$mpi_input" | timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" \
+    mpirun $MPIRUNFLAGS -np "$BASELINE_NP" "$BASELINE_EXE" -- -loop 1 > "$log" 2>&1
+  rc="$?"
+  end="$(date +%s.%N)"
+  status=ok
+  [ "$rc" -eq 124 ] && status=TIMEOUT
+  [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && status="FAIL:$rc"
+  printf '%s,%s,baseline,%s,%s,%.2f,%s,%s\n' "$base.plcr" "$MACHINE" "$BASELINE_NP" "$status" \
+    "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b-a }')" "$(family_sum "$log")" "$log" >> "$BASELINE_SUMMARY"
+}
+
+echo "Running baseline battery"
+for file in "$EXAMPLES_DIR"/*.plcr; do [ -f "$file" ] && run_baseline "$file"; done
+
+echo "Running current frontend/backend battery"
+mkdir -p "$CURRENT_DIR"
+(cd "$ROOT_DIR" && OUT_DIR="$CURRENT_DIR" WORKERS="$WORKERS" BACKEND_NP="$BACKEND_NP" \
+  TIMEOUT="$TIMEOUT" TIMEOUT_KILL_AFTER="$TIMEOUT_KILL_AFTER" SINK_MODE="$SINK_MODE" \
+  GMP_EXE="$GMP_EXE" GMP_SHARED="$GMP_SHARED" MACHINE="$MACHINE" \
+  bash scripts/run_pelcr_examples_backend.sh) > "$OUT_DIR/current-run.log" 2>&1 || true
+
+printf 'file,machine,baseline_mode,baseline_np,baseline_status,baseline_seconds,current_mode,current_np,current_status,current_seconds,speedup,current_log,baseline_log\n' > "$COMPARE"
+awk -F, 'NR > 1 { b[$1]=$0 } END { for (k in b) print b[k] }' "$BASELINE_SUMMARY" | sort > "$OUT_DIR/baseline-index.csv"
+awk -F, 'NR > 1 { c[$1]=$0 } END { for (k in c) print c[k] }' "$CURRENT_DIR/summary.csv" | sort > "$OUT_DIR/current-index.csv"
+while IFS=, read -r file machine bmode bnp bstatus bsec bfamily blog; do
+  [ -n "$file" ] || continue
+  line="$(awk -F, -v f="$file" '$1 == f { print; exit }' "$OUT_DIR/current-index.csv")"
+  IFS=, read -r _ cmachine cmode worker cnp cstatus csec _ clog <<EOF
+$line
+EOF
+  [ -n "$line" ] || { cmachine="$MACHINE"; cmode=missing; cnp=0; cstatus=missing; csec=0; clog=; }
+  speedup="$(awk -v b="$bsec" -v c="$csec" 'BEGIN { if (c > 0) printf "%.3f", b/c; else print "" }')"
+  printf '%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s\n' "$file" "$MACHINE" "$bmode" "$bnp" "$bstatus" "$bsec" \
+    "$cmode" "$cnp" "$cstatus" "$csec" "$speedup" "$clog" "$blog" >> "$COMPARE"
+done < "$BASELINE_SUMMARY"
+
+printf 'comparison=%s\nbaseline_summary=%s\ncurrent_summary=%s\n' "$COMPARE" "$BASELINE_SUMMARY" "$CURRENT_DIR/summary.csv"
