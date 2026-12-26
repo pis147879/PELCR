@@ -43,7 +43,9 @@ kill_tree() {
 stop_backend() {
   local worker="$1" pid="${backend_pids[$worker]:-}"
   [ -n "$pid" ] || return 0
-  kill_tree "$pid"
+  kill -TERM -- "-$pid" 2>/dev/null || kill_tree "$pid"
+  sleep 1
+  kill -KILL -- "-$pid" 2>/dev/null || true
   wait "$pid" 2>/dev/null || true
   backend_pids[$worker]=
 }
@@ -87,7 +89,11 @@ record() {
 
 start_backend() {
   local worker="$1" port="$2" log="$OUT_DIR/workers/w${worker}-backend.log" pid n
-  env PELCR_REV="${PELCR_REV:-1}" make --no-print-directory serve NP="$BACKEND_NP" PORT="$port" > "$log" 2>&1 &
+  if command -v setsid >/dev/null 2>&1; then
+    setsid env PELCR_REV="${PELCR_REV:-1}" make --no-print-directory serve NP="$BACKEND_NP" PORT="$port" > "$log" 2>&1 &
+  else
+    env PELCR_REV="${PELCR_REV:-1}" make --no-print-directory serve NP="$BACKEND_NP" PORT="$port" > "$log" 2>&1 &
+  fi
   pid="$!"
   backend_pids[$worker]="$pid"
   for n in $(seq 1 300); do
