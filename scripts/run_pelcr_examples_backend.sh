@@ -35,10 +35,21 @@ case "$BACKEND_NP" in ''|*[!0-9]*) echo "BACKEND_NP must be positive" >&2; exit 
 [ "$BACKEND_NP" -gt 0 ] || exit 2
 
 backend_pids=()
+kill_tree() {
+  local pid="$1" child
+  for child in $(pgrep -P "$pid" 2>/dev/null); do kill_tree "$child"; done
+  kill -TERM "$pid" 2>/dev/null || true
+}
+stop_backend() {
+  local worker="$1" pid="${backend_pids[$worker]:-}"
+  [ -n "$pid" ] || return 0
+  kill_tree "$pid"
+  wait "$pid" 2>/dev/null || true
+  backend_pids[$worker]=
+}
 cleanup() {
-  local pid
-  for pid in "${backend_pids[@]}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done
-  for pid in "${backend_pids[@]}"; do [ -n "$pid" ] && wait "$pid" 2>/dev/null || true; done
+  local worker
+  for worker in "${!backend_pids[@]}"; do stop_backend "$worker"; done
 }
 trap cleanup EXIT INT TERM
 
@@ -106,6 +117,7 @@ run_backend() {
   [ "$SINK_MODE" = none ] && [ ! -s "$dir/$base.json" ] && status=FAIL:$rc
   record "$file" backend "$worker" "$BACKEND_NP" "$status" \
     "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b-a }')" "$log"
+  [ "$status" = ok ]
 }
 
 run_direct() {
@@ -128,7 +140,12 @@ run_worker() {
   local worker="$1" list="$2" port=$((BASE_PORT + worker)) file
   [ -s "$list" ] || return 0
   start_backend "$worker" "$port" || return 1
-  while IFS= read -r file; do run_backend "$file" "$worker" "$port"; done < "$list"
+  while IFS= read -r file; do
+    if ! run_backend "$file" "$worker" "$port"; then
+      stop_backend "$worker"
+      start_backend "$worker" "$port" || return 1
+    fi
+  done < "$list"
 }
 
 files=()

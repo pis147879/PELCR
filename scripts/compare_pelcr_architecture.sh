@@ -26,6 +26,14 @@ CURRENT_DIR="$OUT_DIR/current"
 COMPARE="$OUT_DIR/comparison.csv"
 
 mkdir -p "$OUT_DIR"
+case "$OUT_DIR" in
+  /*) ;;
+  *) OUT_DIR="$ROOT_DIR/$OUT_DIR" ;;
+esac
+BASELINE_DIR="$OUT_DIR/baseline-checkout"
+BASELINE_SUMMARY="$OUT_DIR/baseline.csv"
+CURRENT_DIR="$OUT_DIR/current"
+COMPARE="$OUT_DIR/comparison.csv"
 printf 'baseline_ref=%s\ntimeout=%s\nbaseline_np=%s\nbackend_np=%s\nworkers=%s\nPELCR_REV=%s\nPELCR_RUNS=%s\nmachine=%s\n' \
   "$BASELINE_REF" "$TIMEOUT" "$BASELINE_NP" "$BACKEND_NP" "$WORKERS" "$PELCR_REV" "$PELCR_RUNS" "$MACHINE" > "$OUT_DIR/info.txt"
 
@@ -52,7 +60,7 @@ mkdir -p "$BASELINE_DIR"
 git -C "$ROOT_DIR" archive "$BASELINE_REF" | tar -x -C "$BASELINE_DIR"
 [ -e "$BASELINE_DIR/Makefile.head" ] || ln -s Makefile.iulia "$BASELINE_DIR/Makefile.head"
 echo "Building baseline in $BASELINE_DIR"
-(cd "$BASELINE_DIR" && make --no-print-directory gcombustion) > "$OUT_DIR/baseline-build.log" 2>&1 || {
+(cd "$BASELINE_DIR" && make --no-print-directory gcombustion shared) > "$OUT_DIR/baseline-build.log" 2>&1 || {
   echo "baseline build failed; see $OUT_DIR/baseline-build.log" >&2
   exit 1
 }
@@ -60,21 +68,27 @@ BASELINE_EXE="$BASELINE_DIR/build/combustion.linux"
 [ -x "$BASELINE_EXE" ] || { echo "missing baseline executable: $BASELINE_EXE" >&2; exit 1; }
 
 run_baseline() {
-  local file="$1" base dir log start end rc status np mpi_input
+  local file="$1" base dir log start end rc status np mpi_input mode
   base="$(basename "$file" .plcr)"
   dir="$OUT_DIR/baseline-runs/$base"
   log="$dir/$base.log"
   mkdir -p "$dir"
+  np="$BASELINE_NP"
+  mode=baseline
+  if needs_direct "$file"; then
+    np=1
+    mode=baseline-ffi
+  fi
   start="$(date +%s.%N)"
   mpi_input="#setdir \"pelcrexamples\" ; #open \"$(basename "$file")\""
-  printf '%s\n' "$mpi_input" | timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" \
-    mpirun $MPIRUNFLAGS -np "$BASELINE_NP" "$BASELINE_EXE" -- -loop 1 > "$log" 2>&1
+  (cd "$BASELINE_DIR" && printf '%s\n' "$mpi_input" | timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" \
+    mpirun $MPIRUNFLAGS -np "$np" "$BASELINE_EXE" -- -loop 1) > "$log" 2>&1
   rc="$?"
   end="$(date +%s.%N)"
   status=ok
   [ "$rc" -eq 124 ] && status=TIMEOUT
   [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && status="FAIL:$rc"
-  printf '%s,%s,baseline,%s,%s,%.2f,%s,%s\n' "$base.plcr" "$MACHINE" "$BASELINE_NP" "$status" \
+  printf '%s,%s,%s,%s,%s,%.2f,%s,%s\n' "$base.plcr" "$MACHINE" "$mode" "$np" "$status" \
     "$(awk -v a="$start" -v b="$end" 'BEGIN { printf "%.2f", b-a }')" "$(family_sum "$log")" "$log" >> "$BASELINE_SUMMARY"
 }
 
