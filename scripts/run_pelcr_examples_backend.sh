@@ -9,6 +9,8 @@ EXAMPLES_DIR="${EXAMPLES_DIR:-$ROOT_DIR/pelcrexamples}"
 OUT_DIR="${OUT_DIR:-$ROOT_DIR/LOGS/backend-example-tests-$(date +%Y%m%d-%H%M%S)}"
 EXE="${EXE:-$ROOT_DIR/build/combustion.linux}"
 GMP_EXE="${GMP_EXE:-}"
+GMP_SHARED="${GMP_SHARED:-}"
+NORMAL_SHARED="${NORMAL_SHARED:-$ROOT_DIR/shared.so}"
 WORKERS="${WORKERS:-4}"
 BACKEND_NP="${BACKEND_NP:-4}"
 BASE_PORT="${BASE_PORT:-7370}"
@@ -157,9 +159,23 @@ done
 if [ "$RUN_HEAVY" != 0 ] && [ -s "$heavy_list" ]; then
   run_worker "$WORKERS" "$heavy_list" & pids+=( "$!" )
 fi
-while IFS= read -r file; do run_direct "$file" ffi "$EXE"; done < "$ffi_list" & pids+=( "$!" )
+run_ffi_pass() {
+  local mode="$1" exe="$2" file
+  while IFS= read -r file; do run_direct "$file" "$mode" "$exe"; done < "$ffi_list"
+}
+
+run_ffi_pass ffi "$EXE" & ffi_pid="$!"
+pids+=( "$ffi_pid" )
 if [ -n "$GMP_EXE" ] && [ -x "$GMP_EXE" ]; then
-  while IFS= read -r file; do run_direct "$file" gmp "$GMP_EXE"; done < "$ffi_list" & pids+=( "$!" )
+  wait "$ffi_pid" || true
+  if [ -n "$GMP_SHARED" ] && [ -f "$GMP_SHARED" ] && [ -f "$NORMAL_SHARED" ]; then
+    cp "$NORMAL_SHARED" "$OUT_DIR/shared-normal.so"
+    cp "$GMP_SHARED" "$NORMAL_SHARED"
+    run_ffi_pass gmp "$GMP_EXE"
+    cp "$OUT_DIR/shared-normal.so" "$NORMAL_SHARED"
+  else
+    echo "GMP pass skipped: set GMP_SHARED to the matching GMP shared library" >&2
+  fi
 fi
 
 failed=0
