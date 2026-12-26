@@ -181,18 +181,16 @@ pids=()
 for worker in $(seq 0 $((WORKERS - 1))); do
   run_worker "$worker" "${lists[$worker]}" & pids+=( "$!" )
 done
-if [ "$RUN_HEAVY" != 0 ] && [ -s "$heavy_list" ]; then
-  run_worker "$WORKERS" "$heavy_list" & pids+=( "$!" )
-fi
 run_ffi_pass() {
   local mode="$1" exe="$2" file
   while IFS= read -r file; do run_direct "$file" "$mode" "$exe"; done < "$ffi_list"
 }
 
+ffi_done=0
 run_ffi_pass ffi "$EXE" & ffi_pid="$!"
-pids+=( "$ffi_pid" )
 if [ -n "$GMP_EXE" ] && [ -x "$GMP_EXE" ]; then
   wait "$ffi_pid" || true
+  ffi_done=1
   if [ -n "$GMP_SHARED" ] && [ -f "$GMP_SHARED" ] && [ -f "$NORMAL_SHARED" ]; then
     cp "$NORMAL_SHARED" "$OUT_DIR/shared-normal.so"
     cp "$GMP_SHARED" "$NORMAL_SHARED"
@@ -205,6 +203,10 @@ fi
 
 failed=0
 for pid in "${pids[@]}"; do wait "$pid" || failed=$((failed + 1)); done
+if [ "$ffi_done" -eq 0 ]; then wait "$ffi_pid" || failed=$((failed + 1)); fi
+if [ "$RUN_HEAVY" != 0 ] && [ -s "$heavy_list" ]; then
+  run_worker "$WORKERS" "$heavy_list" || failed=$((failed + 1))
+fi
 { head -1 "$SUMMARY"; tail -n +2 "$SUMMARY" | sort -t, -k7,7n; } > "$OUT_DIR/summary-by-elapsed.csv"
 awk -F, 'NR > 1 { count[$6]++ } END { for (s in count) print s, count[s] }' "$SUMMARY" | sort > "$OUT_DIR/status-counts.txt"
 printf 'summary=%s\nstatus_counts=%s\n' "$SUMMARY" "$OUT_DIR/status-counts.txt"

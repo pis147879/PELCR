@@ -18,6 +18,10 @@ GMP_SHARED="${GMP_SHARED:-}"
 MACHINE="${MACHINE:-$(hostname -s 2>/dev/null || hostname)}"
 PELCR_REV="${PELCR_REV:-1}"
 PELCR_RUNS="${PELCR_RUNS:-1}"
+DD6_GATE_NP="${DD6_GATE_NP:-$BACKEND_NP}"
+DD6_GATE_TIMEOUT="${DD6_GATE_TIMEOUT:-120}"
+DD6_GATE_MAX_SECONDS="${DD6_GATE_MAX_SECONDS:-110}"
+SKIP_DD6_GATE="${SKIP_DD6_GATE:-0}"
 MPIRUNFLAGS="${MPIRUNFLAGS:---use-hwthread-cpus --map-by hwthread --bind-to hwthread --mca btl_vader_eager_limit 65536 --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912 --mca btl_vader_free_list_max 65536}"
 
 BASELINE_DIR="$OUT_DIR/baseline-checkout"
@@ -42,6 +46,30 @@ case "$BASELINE_NP:$BACKEND_NP:$WORKERS" in
 esac
 [ -x "$ROOT_DIR/build/combustion.linux" ] || { echo "missing current executable: $ROOT_DIR/build/combustion.linux" >&2; exit 1; }
 
+run_dd6_gate() {
+  local gate_dir="$OUT_DIR/dd6-gate" summary row status elapsed
+  mkdir -p "$gate_dir"
+  (cd "$ROOT_DIR" && env PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" PELCR_COLD_SINK=count \
+    make --no-print-directory bench TESTFILE=dd6.plcr NPS="$DD6_GATE_NP" LIMIT="$DD6_GATE_TIMEOUT" OUTDIR="$gate_dir") \
+    > "$gate_dir/bench.log" 2>&1 || true
+  summary="$gate_dir/bench-dd6.txt"
+  row="$(awk -v np="$DD6_GATE_NP" '$1 == np { print; exit }' "$summary" 2>/dev/null)"
+  status="$(awk '{ print $2 }' <<< "$row")"
+  elapsed="$(awk '{ print $3 }' <<< "$row")"
+  printf 'np=%s,status=%s,elapsed_seconds=%s,max_seconds=%s\n' "$DD6_GATE_NP" "$status" "$elapsed" "$DD6_GATE_MAX_SECONDS" \
+    > "$gate_dir/result.txt"
+  [ "$status" = completed ] || return 1
+  awk -v elapsed="$elapsed" -v max="$DD6_GATE_MAX_SECONDS" 'BEGIN { exit !(elapsed <= max) }'
+}
+
+if [ "$SKIP_DD6_GATE" != 1 ]; then
+  echo "Running dd6 gate at NP=$DD6_GATE_NP (limit ${DD6_GATE_MAX_SECONDS}s)"
+  if ! run_dd6_gate; then
+    echo "dd6 gate failed or exceeded ${DD6_GATE_MAX_SECONDS}s; full battery not started" >&2
+    exit 3
+  fi
+fi
+
 needs_direct() {
   local file="$1"
   grep -Eq '(^|[^[:alnum:]_])#(uselib|use|include|xcall)([^[:alnum:]_]|$)' "$file" && return 0
@@ -52,6 +80,13 @@ needs_direct() {
 }
 
 family_sum() { awk '/family reductions/ { f += $NF } END { print f + 0 }' "$1" 2>/dev/null; }
+
+is_problematic() {
+  case "$(basename "$1")" in
+    2dd4.plcr|dd5.plcr|dd6.plcr|difficult.plcr|fact.plcr|kdd.plcr|matrixnew.plcr) return 0;;
+    *) return 1;;
+  esac
+}
 
 printf 'file,machine,mode,np,status,real_seconds,family_sum,log\n' > "$BASELINE_SUMMARY"
 
@@ -93,7 +128,10 @@ run_baseline() {
 }
 
 echo "Running baseline battery"
-for file in "$EXAMPLES_DIR"/*.plcr; do [ -f "$file" ] && run_baseline "$file"; done
+ordered_files=()
+for file in "$EXAMPLES_DIR"/*.plcr; do [ -f "$file" ] && ! is_problematic "$file" && ordered_files+=("$file"); done
+for file in "$EXAMPLES_DIR"/*.plcr; do [ -f "$file" ] && is_problematic "$file" && ordered_files+=("$file"); done
+for file in "${ordered_files[@]}"; do run_baseline "$file"; done
 
 echo "Running current frontend/backend battery"
 mkdir -p "$CURRENT_DIR"
