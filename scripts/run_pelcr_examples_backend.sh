@@ -22,6 +22,12 @@ MACHINE="${MACHINE:-$(hostname -s 2>/dev/null || hostname)}"
 PELCR_REV="${PELCR_REV:-1}"
 PELCR_RUNS="${PELCR_RUNS:-1}"
 
+print_cmd() {
+  printf '[PELCR CMD]'
+  printf ' %q' "$@"
+  printf '\n'
+}
+
 mkdir -p "$OUT_DIR/workers" "$OUT_DIR/direct-ffi" "$OUT_DIR/gmp-ffi"
 SUMMARY="$OUT_DIR/summary.csv"
 printf 'file,machine,mode,worker,backend_np,status,real_seconds,family_sum,log\n' > "$SUMMARY"
@@ -89,6 +95,7 @@ record() {
 
 start_backend() {
   local worker="$1" port="$2" log="$OUT_DIR/workers/w${worker}-backend.log" pid n
+  print_cmd env PELCR_REV="$PELCR_REV" make --no-print-directory serve NP="$BACKEND_NP" PORT="$port" '>' "$log" '&'
   if command -v setsid >/dev/null 2>&1; then
     setsid env PELCR_REV="${PELCR_REV:-1}" make --no-print-directory serve NP="$BACKEND_NP" PORT="$port" > "$log" 2>&1 &
   else
@@ -111,6 +118,7 @@ run_backend() {
   log="$dir/$base.log"
   mkdir -p "$dir"
   start="$(date +%s.%N)"
+  print_cmd timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" env PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" "$(sink_env)" "$EXE" -- -loop 1 -readback "$dir/$base.json" -gml "$dir/$base.gml" -frontend "localhost:$port"
   printf '#setdir "%s" ; #open "%s"\n' "$(basename "$EXAMPLES_DIR")" "$(basename "$file")" |
     timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" env \
       PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" $(sink_env) "$EXE" -- -loop 1 -readback "$dir/$base.json" -gml "$dir/$base.gml" \
@@ -133,6 +141,7 @@ run_direct() {
   log="$dir/$base.log"
   mkdir -p "$dir"
   start="$(date +%s.%N)"
+  print_cmd timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" env PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" "$exe" -- -loop 1
   printf '#setdir "%s" ; #open "%s"\n' "$(basename "$EXAMPLES_DIR")" "$(basename "$file")" |
     timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" env PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" "$exe" -- -loop 1 > "$log" 2>&1
   rc="$?"; end="$(date +%s.%N)"; status=ok

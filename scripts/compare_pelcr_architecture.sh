@@ -22,6 +22,12 @@ DD6_GATE_NP="${DD6_GATE_NP:-$BACKEND_NP}"
 DD6_GATE_TIMEOUT="${DD6_GATE_TIMEOUT:-120}"
 DD6_GATE_MAX_SECONDS="${DD6_GATE_MAX_SECONDS:-110}"
 SKIP_DD6_GATE="${SKIP_DD6_GATE:-0}"
+
+print_cmd() {
+  printf '[PELCR CMD]'
+  printf ' %q' "$@"
+  printf '\n'
+}
 MPIRUNFLAGS="${MPIRUNFLAGS:---use-hwthread-cpus --map-by hwthread --bind-to hwthread --mca btl_vader_eager_limit 65536 --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912 --mca btl_vader_free_list_max 65536}"
 
 BASELINE_DIR="$OUT_DIR/baseline-checkout"
@@ -49,6 +55,7 @@ esac
 run_dd6_gate() {
   local gate_dir="$OUT_DIR/dd6-gate" summary row status elapsed
   mkdir -p "$gate_dir"
+  print_cmd env PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" PELCR_COLD_SINK=count make --no-print-directory bench TESTFILE=dd6.plcr NPS="$DD6_GATE_NP" LIMIT="$DD6_GATE_TIMEOUT" OUTDIR="$gate_dir"
   (cd "$ROOT_DIR" && env PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" PELCR_COLD_SINK=count \
     make --no-print-directory bench TESTFILE=dd6.plcr NPS="$DD6_GATE_NP" LIMIT="$DD6_GATE_TIMEOUT" OUTDIR="$gate_dir") \
     > "$gate_dir/bench.log" 2>&1 || true
@@ -116,6 +123,7 @@ run_baseline() {
   fi
   start="$(date +%s.%N)"
   mpi_input="#setdir \"pelcrexamples\" ; #open \"$(basename "$file")\""
+  print_cmd cd "$BASELINE_DIR" '&&' printf '%s\n' "$mpi_input" '|' timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" mpirun $MPIRUNFLAGS -np "$np" "$BASELINE_EXE" -- -loop 1
   (cd "$BASELINE_DIR" && printf '%s\n' "$mpi_input" | timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" \
     mpirun $MPIRUNFLAGS -np "$np" "$BASELINE_EXE" -- -loop 1) > "$log" 2>&1
   rc="$?"
@@ -135,6 +143,9 @@ for file in "${ordered_files[@]}"; do run_baseline "$file"; done
 
 echo "Running current frontend/backend battery"
 mkdir -p "$CURRENT_DIR"
+print_cmd env OUT_DIR="$CURRENT_DIR" WORKERS="$WORKERS" BACKEND_NP="$BACKEND_NP" TIMEOUT="$TIMEOUT" \
+  PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" SINK_MODE="$SINK_MODE" MACHINE="$MACHINE" \
+  bash scripts/run_pelcr_examples_backend.sh
 (cd "$ROOT_DIR" && OUT_DIR="$CURRENT_DIR" WORKERS="$WORKERS" BACKEND_NP="$BACKEND_NP" \
   TIMEOUT="$TIMEOUT" TIMEOUT_KILL_AFTER="$TIMEOUT_KILL_AFTER" SINK_MODE="$SINK_MODE" \
   PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" \
