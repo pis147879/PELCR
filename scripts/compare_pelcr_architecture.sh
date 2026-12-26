@@ -16,6 +16,8 @@ SINK_MODE="${SINK_MODE:-fsink}"
 GMP_EXE="${GMP_EXE:-}"
 GMP_SHARED="${GMP_SHARED:-}"
 MACHINE="${MACHINE:-$(hostname -s 2>/dev/null || hostname)}"
+PELCR_REV="${PELCR_REV:-1}"
+PELCR_RUNS="${PELCR_RUNS:-1}"
 MPIRUNFLAGS="${MPIRUNFLAGS:---use-hwthread-cpus --map-by hwthread --bind-to hwthread --mca btl_vader_eager_limit 65536 --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912 --mca btl_vader_free_list_max 65536}"
 
 BASELINE_DIR="$OUT_DIR/baseline-checkout"
@@ -24,8 +26,8 @@ CURRENT_DIR="$OUT_DIR/current"
 COMPARE="$OUT_DIR/comparison.csv"
 
 mkdir -p "$OUT_DIR"
-printf 'baseline_ref=%s\ntimeout=%s\nbaseline_np=%s\nbackend_np=%s\nworkers=%s\nmachine=%s\n' \
-  "$BASELINE_REF" "$TIMEOUT" "$BASELINE_NP" "$BACKEND_NP" "$WORKERS" "$MACHINE" > "$OUT_DIR/info.txt"
+printf 'baseline_ref=%s\ntimeout=%s\nbaseline_np=%s\nbackend_np=%s\nworkers=%s\nPELCR_REV=%s\nPELCR_RUNS=%s\nmachine=%s\n' \
+  "$BASELINE_REF" "$TIMEOUT" "$BASELINE_NP" "$BACKEND_NP" "$WORKERS" "$PELCR_REV" "$PELCR_RUNS" "$MACHINE" > "$OUT_DIR/info.txt"
 
 case "$BASELINE_NP:$BACKEND_NP:$WORKERS" in
   *[!0-9:]*|*::*|0:*|*:0:*|*:0) echo 'NP and WORKERS must be positive integers' >&2; exit 2;;
@@ -83,6 +85,7 @@ echo "Running current frontend/backend battery"
 mkdir -p "$CURRENT_DIR"
 (cd "$ROOT_DIR" && OUT_DIR="$CURRENT_DIR" WORKERS="$WORKERS" BACKEND_NP="$BACKEND_NP" \
   TIMEOUT="$TIMEOUT" TIMEOUT_KILL_AFTER="$TIMEOUT_KILL_AFTER" SINK_MODE="$SINK_MODE" \
+  PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" \
   GMP_EXE="$GMP_EXE" GMP_SHARED="$GMP_SHARED" MACHINE="$MACHINE" \
   bash scripts/run_pelcr_examples_backend.sh) > "$OUT_DIR/current-run.log" 2>&1 || true
 

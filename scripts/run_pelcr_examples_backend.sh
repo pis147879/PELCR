@@ -19,6 +19,8 @@ TIMEOUT_KILL_AFTER="${TIMEOUT_KILL_AFTER:-10}"
 SINK_MODE="${SINK_MODE:-fsink}"
 RUN_HEAVY="${RUN_HEAVY:-1}"
 MACHINE="${MACHINE:-$(hostname -s 2>/dev/null || hostname)}"
+PELCR_REV="${PELCR_REV:-1}"
+PELCR_RUNS="${PELCR_RUNS:-1}"
 
 mkdir -p "$OUT_DIR/workers" "$OUT_DIR/direct-ffi" "$OUT_DIR/gmp-ffi"
 SUMMARY="$OUT_DIR/summary.csv"
@@ -94,7 +96,7 @@ run_backend() {
   start="$(date +%s.%N)"
   printf '#setdir "%s" ; #open "%s"\n' "$(basename "$EXAMPLES_DIR")" "$(basename "$file")" |
     timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" env \
-      $(sink_env) "$EXE" -- -loop 1 -readback "$dir/$base.json" -gml "$dir/$base.gml" \
+      PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" $(sink_env) "$EXE" -- -loop 1 -readback "$dir/$base.json" -gml "$dir/$base.gml" \
       -frontend "localhost:$port" > "$log" 2>&1
   rc="$?"
   end="$(date +%s.%N)"
@@ -114,7 +116,7 @@ run_direct() {
   mkdir -p "$dir"
   start="$(date +%s.%N)"
   printf '#setdir "%s" ; #open "%s"\n' "$(basename "$EXAMPLES_DIR")" "$(basename "$file")" |
-    timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" "$exe" -- -loop 1 > "$log" 2>&1
+    timeout -k "$TIMEOUT_KILL_AFTER" "$TIMEOUT" env PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" "$exe" -- -loop 1 > "$log" 2>&1
   rc="$?"; end="$(date +%s.%N)"; status=ok
   [ "$rc" -eq 124 ] && status=TIMEOUT
   [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && status=FAIL:$rc
