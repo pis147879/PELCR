@@ -22,6 +22,9 @@ DD6_GATE_NP="${DD6_GATE_NP:-$BACKEND_NP}"
 DD6_GATE_TIMEOUT="${DD6_GATE_TIMEOUT:-120}"
 DD6_GATE_MAX_SECONDS="${DD6_GATE_MAX_SECONDS:-110}"
 SKIP_DD6_GATE="${SKIP_DD6_GATE:-0}"
+BACKEND_GATE_TIMEOUT="${BACKEND_GATE_TIMEOUT:-120}"
+BACKEND_GATE_MAX_SECONDS="${BACKEND_GATE_MAX_SECONDS:-110}"
+SKIP_BACKEND_DD6_GATE="${SKIP_BACKEND_DD6_GATE:-0}"
 
 print_cmd() {
   printf '[PELCR CMD]'
@@ -69,10 +72,37 @@ run_dd6_gate() {
   awk -v elapsed="$elapsed" -v max="$DD6_GATE_MAX_SECONDS" 'BEGIN { exit !(elapsed <= max) }'
 }
 
+run_dd6_backend_gate() {
+  local gate_dir="$OUT_DIR/dd6-backend-gate" summary row status elapsed
+  mkdir -p "$gate_dir"
+  print_cmd env ONLY_FILE=dd6.plcr EXAMPLES_DIR="$EXAMPLES_DIR" OUT_DIR="$gate_dir/run" \
+    WORKERS=1 BACKEND_NP="$BACKEND_NP" TIMEOUT="$BACKEND_GATE_TIMEOUT" SINK_MODE=fsink \
+    PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" bash scripts/run_pelcr_examples_backend.sh
+  (cd "$ROOT_DIR" && env ONLY_FILE=dd6.plcr EXAMPLES_DIR="$EXAMPLES_DIR" OUT_DIR="$gate_dir/run" \
+    WORKERS=1 BACKEND_NP="$BACKEND_NP" TIMEOUT="$BACKEND_GATE_TIMEOUT" SINK_MODE=fsink \
+    PELCR_REV="$PELCR_REV" PELCR_RUNS="$PELCR_RUNS" bash scripts/run_pelcr_examples_backend.sh) \
+    > "$gate_dir/run.log" 2>&1 || true
+  summary="$gate_dir/run/summary.csv"
+  row="$(awk -F, '$1 == "dd6.plcr" { print; exit }' "$summary" 2>/dev/null)"
+  status="$(awk -F, '{ print $6 }' <<< "$row")"
+  elapsed="$(awk -F, '{ print $7 }' <<< "$row")"
+  printf 'np=%s,status=%s,elapsed_seconds=%s,max_seconds=%s,sink=PELCR_FRONTEND_SINK=count\n' \
+    "$BACKEND_NP" "$status" "$elapsed" "$BACKEND_GATE_MAX_SECONDS" > "$gate_dir/result.txt"
+  [ "$status" = ok ] || return 1
+  awk -v elapsed="$elapsed" -v max="$BACKEND_GATE_MAX_SECONDS" 'BEGIN { exit !(elapsed <= max) }'
+}
+
+if [ "$SKIP_BACKEND_DD6_GATE" != 1 ]; then
+  echo "Running dd6 backend gate at NP=$BACKEND_NP (limit ${BACKEND_GATE_MAX_SECONDS}s, frontend sink count)"
+  if ! run_dd6_backend_gate; then
+    echo "dd6 backend gate failed or exceeded ${BACKEND_GATE_MAX_SECONDS}s; full battery not started" >&2
+    exit 3
+  fi
+fi
 if [ "$SKIP_DD6_GATE" != 1 ]; then
-  echo "Running dd6 gate at NP=$DD6_GATE_NP (limit ${DD6_GATE_MAX_SECONDS}s)"
+  echo "Running dd6 local reference gate at NP=$DD6_GATE_NP (limit ${DD6_GATE_MAX_SECONDS}s)"
   if ! run_dd6_gate; then
-    echo "dd6 gate failed or exceeded ${DD6_GATE_MAX_SECONDS}s; full battery not started" >&2
+    echo "dd6 local reference gate failed or exceeded ${DD6_GATE_MAX_SECONDS}s; full battery not started" >&2
     exit 3
   fi
 fi

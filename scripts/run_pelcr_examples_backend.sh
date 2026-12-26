@@ -21,6 +21,7 @@ RUN_HEAVY="${RUN_HEAVY:-1}"
 MACHINE="${MACHINE:-$(hostname -s 2>/dev/null || hostname)}"
 PELCR_REV="${PELCR_REV:-1}"
 PELCR_RUNS="${PELCR_RUNS:-1}"
+ONLY_FILE="${ONLY_FILE:-}"
 
 print_cmd() {
   printf '[PELCR CMD]'
@@ -165,6 +166,11 @@ run_worker() {
 
 files=()
 for file in "$EXAMPLES_DIR"/*.plcr; do [ -f "$file" ] && files+=( "$file" ); done
+if [ -n "$ONLY_FILE" ]; then
+  filtered=()
+  for file in "${files[@]}"; do [ "$(basename "$file")" = "$ONLY_FILE" ] && filtered+=("$file"); done
+  files=("${filtered[@]}")
+fi
 lists=()
 for worker in $(seq 0 $((WORKERS - 1))); do
   lists[$worker]="$OUT_DIR/workers/w${worker}.list"
