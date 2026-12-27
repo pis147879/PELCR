@@ -1388,6 +1388,22 @@ FunReceiveMessages() {
 	}
 }
 
+/* the queue of actions seen by each processed action (idle time and queue: see IdleClock) */
+static long queue_samples = 0, queue_sum = 0, queue_max = 0;
+
+static void
+QueueSample(int queued) {
+	queue_samples++;
+	queue_sum += queued;
+	if (queued > queue_max)
+		queue_max = queued;
+}
+
+static double
+QueueMean(void) {
+	return queue_samples ? (double)queue_sum / (double)queue_samples : 0.0;
+}
+
 void
 FunInteraction() {
 	int batch_processed_actions = 0;
@@ -1424,6 +1440,7 @@ FunInteraction() {
 #else
 		incoming_actions_snapshot = BDumpS(&incoming[0]);
 #endif
+		QueueSample(incoming_actions_snapshot);
 
 #if MINPRIORITY > 1
 		while (((schedule < MINPRIORITY) && (!(nhot = BDump(&incoming[schedule]))))) {
@@ -1694,6 +1711,26 @@ CombustionSetup(void) {
 
 static double compute_start = 0.0, compute_end = 0.0; /* MPI_Wtime around the computation (PrintResult) */
 
+/* Idle time of the process: the iterations of ComputeResult that find no action to process after
+   receiving, from the first of them to the next one with work (MPI_Wtime only when the state changes).
+   With the queue seen by the processed actions (QueueSample) it tells how much work there was to share
+   (2026-12-27: with PELCR_HOLD dd5 and dd6 have a few hundred actions ready at a time at one rank). */
+static double idle_time = 0.0, idle_since = 0.0;
+static int idle_now = 0;
+
+static void
+IdleClock(void) {
+	int idle = (pending_actions == 0) && (local_pending == 0);
+
+	if (idle && !idle_now) {
+		idle_since = MPI_Wtime();
+		idle_now = 1;
+	} else if (!idle && idle_now) {
+		idle_time += MPI_Wtime() - idle_since;
+		idle_now = 0;
+	}
+}
+
 void
 ComputeResult() {
 	printf("(%d) running...\n", rank);
@@ -1711,6 +1748,7 @@ ComputeResult() {
 			UpdateDiePendingLoad();
 			FunReceiveMessages();
 			UpdateDiePendingLoad();
+			IdleClock();
 			FunInteraction();
 			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
 				HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
@@ -1731,6 +1769,10 @@ ComputeResult() {
 	};
 
 	compute_end = MPI_Wtime();
+	if (idle_now) {
+		idle_time += compute_end - idle_since;
+		idle_now = 0;
+	}
 	printf("(%d) ...ending\n", rank);
 	printf("(%d) read back procedure call \n", rank);
 	read_back(principal);
@@ -1809,6 +1851,10 @@ PrintResult() {
 		/* from the start of the distributed computation to its end on this process, as the elapsed time
 		   of a frontend measures a term (h/channel.h): the same boundaries, to the millisecond */
 		printf("(%d) computation time    :  %.3f s\n", rank, compute_end - compute_start);
+		printf("(%d) idle time           :  %.3f s (%.1f %% of the computation)\n", rank, idle_time,
+		       (compute_end > compute_start) ? 100.0 * idle_time / (compute_end - compute_start) : 0.0);
+		printf("(%d) queue of actions    :  %.1f on average, %ld at most (seen by the processed actions)\n", rank,
+		       QueueMean(), queue_max);
 		printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);

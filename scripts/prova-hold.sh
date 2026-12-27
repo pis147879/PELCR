@@ -48,7 +48,7 @@ MF=()
 [ -n "${MPIRUNFLAGS:-}" ] && MF=("MPIRUNFLAGS=$MPIRUNFLAGS")
 mkdir -p "$OUT"
 CSV=$OUT/results.csv
-echo "config,mode,file,np,rep,status,families,compositions,addrev,fires,one_opt,failed,cold_edges,rev_sent,rev_fwd,rev_missed,rev_toolong,eot_alone,eot_with,comp_time_s,wall_s,peak_gb,hot_left,env,log" > "$CSV"
+echo "config,mode,file,np,rep,status,families,compositions,addrev,fires,one_opt,failed,cold_edges,rev_sent,rev_fwd,rev_missed,rev_toolong,eot_alone,eot_with,comp_time_s,wall_s,peak_gb,hot_left,remote_per_comp,balance,queue_mean,idle_pct,env,log" > "$CSV"
 dirty=$(git status --porcelain -- '*.c' 'h/*.h' parser.y les.fl 'Makefile*' 2>/dev/null | awk '{printf " %s", $2}')
 {
 	echo "$HOST, $(date '+%Y-%m-%d %H:%M'), HEAD $(git rev-parse --short HEAD 2>/dev/null)${dirty:+, sources changed:$dirty}"
@@ -120,9 +120,17 @@ run_one() {
 			      pk = "-"; while ((getline line < txt) > 0) { split(line, w, " "); if (w[1] == np && w[2] != "status") pk = (w[2] == "completed") ? w[4] : w[5] }
 			      printf "%s,%s,%d,%d,%d,%d,-,%d,%d,%d,%d,%d,%d,%d,%.3f,%.1f,%s,-", st, q[6], c, a, f, o, ce, rs, rf, rm, rt, ea, eb, ct, q[3] - q[2], pk }' \
 			"$d/bench/$n-np$NP.log")
-		echo "$label,$mode,$FILE,$NP,$rep,$row,\"$envs\",$d/bench/$n-np$NP.log" >> "$CSV"
+		# per rank: remote records per composition, max/mean compositions, mean queue, idle time
+		row="$row,$(awk '/ edge compositions +:/ { c[n++] = $NF; t += $NF }
+			/ messages to others +:/ { split($0, x, ":"); split(x[2], y, " "); r += y[1] }
+			/ queue of actions +:/ { split($0, x, ":"); split(x[2], y, " "); q += y[1]; nq++ }
+			/ idle time +:/ { split($0, x, "("); split(x[3], y, " "); i += y[1]; ni++ }
+			END { m = 0; for (k = 0; k < n; k++) if (c[k] > m) m = c[k]
+			      printf "%s,%s,%s,%s", t ? sprintf("%.3f", r / t) : "", (t && n) ? sprintf("%.2f", m * n / t) : "",
+			             nq ? sprintf("%.1f", q / nq) : "", ni ? sprintf("%.1f", i / ni) : "" }' "$d/bench/$n-np$NP.log")"
+		echo "$label,$mode,$FILE,$NP,$rep,$row,\"${envs//,/ }\",$d/bench/$n-np$NP.log" >> "$CSV"
 	else
-		start_backend "$d" "$@" || { echo "$label,$mode,$FILE,$NP,$rep,nostart,,,,,,,,,,,,,,,,,,\"$envs\",$d/serve.log" >> "$CSV"; stop_backend; return; }
+		start_backend "$d" "$@" || { echo "$label,$mode,$FILE,$NP,$rep,nostart,,,,,,,,,,,,,,,,,,,,,,\"${envs//,/ }\",$d/serve.log" >> "$CSV"; stop_backend; return; }
 		cmd env PELCR_REV=1 PELCR_FRONTEND_SINK=count "$@" make --no-print-directory run FILE="$FILE" BACKEND="localhost:$PORT" RUNDIR="$d"
 		t0=$(date +%s.%N); peak=0
 		env PELCR_REV=1 PELCR_FRONTEND_SINK=count "$@" make --no-print-directory run FILE="$FILE" BACKEND="localhost:$PORT" RUNDIR="$d" > "$d/run.out" 2>&1 &
@@ -150,7 +158,7 @@ run_one() {
 			      printf "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s", st, fam, c, a, f, o, fl, ce, rs, rf, rm, rt, ea, eb, e, wall, pk, h }' "$d/$n.log")
 		[ -f "$d/timeout" ] && row="timeout-$row"
 		grep -a -q -E 'after the end of the term|still in the batch|ERROR|Segmentation' "$d/$n.log" "$d/serve.log" && row="FAULT-$row"
-		echo "$label,$mode,$FILE,$NP,$rep,$row,\"$envs\",$d/$n.log" >> "$CSV"
+		echo "$label,$mode,$FILE,$NP,$rep,$row,,,,,\"${envs//,/ }\",$d/$n.log" >> "$CSV"
 		stop_backend
 	fi
 	tail -1 "$CSV" | awk -F, '{ printf "   %-10s %-5s r%-2s %-10s families %4s compositions %12s ADDREV %11s missed %10s cold %11s time %8s s wall %7s s peak %7s GB\n", $1, $2, $5, $6, $7, $8, $9, $16, $13, $20, $21, $22 }'
@@ -186,6 +194,9 @@ done
 	echo
 	echo "time: computation time with the same boundaries (plain run: start to end of the distributed computation,"
 	echo "the slowest process; frontend: the term); wall: the launcher; spread: (max - min) / median."
+	med() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | awk '{ v[NR] = $1 } END { if (NR == 0) { print "-"; exit } printf "%.15g\n", (NR % 2) ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'; }
+	mn() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | head -1; }
+	mx() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | tail -1; }
 	printf '%-10s %-5s %4s %4s %6s %13s %13s %13s %7s %12s %10s %8s %8s %8s %8s\n' config way runs ok fam "comp median" "comp min" "comp max" spread "ADDREV med" "missed med" "time med" "time min" "time max" "peak GB"
 	for cfg in $CONFIGS; do
 		label=${cfg%%|*}
@@ -194,13 +205,20 @@ done
 			[ -s "$OUT/.sel" ] || continue
 			runs=$(wc -l < "$OUT/.sel"); ok=$(awk -F, '$6 == "ok"' "$OUT/.sel" | wc -l)
 			fam=$(cut -d, -f7 "$OUT/.sel" | sort -u | tr '\n' '/' | sed 's#/$##')
-			med() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | awk '{ v[NR] = $1 } END { if (NR == 0) { print "-"; exit } printf "%.15g\n", (NR % 2) ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'; }
-			mn() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | head -1; }
-			mx() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | tail -1; }
 			cm=$(med 8); spread=$(awk -v a="$(mn 8)" -v b="$(mx 8)" -v c="$cm" 'BEGIN { if (c > 0) printf "%.1f%%", 100 * (b - a) / c; else print "-" }')
 			printf '%-10s %-5s %4s %4s %6s %13s %13s %13s %7s %12s %10s %8s %8s %8s %8s\n' "$label" "$mode" "$runs" "$ok" "$fam" \
 				"$cm" "$(mn 8)" "$(mx 8)" "$spread" "$(med 9)" "$(med 16)" "$(med 20)" "$(mn 20)" "$(mx 20)" "$(mx 22)"
 		done
+	done
+	echo
+	echo "plain runs, per rank (medians): remote records per composition, the most loaded rank over the mean"
+	echo "(compositions), the queue of actions seen by the processed actions, idle time in % of the computation."
+	printf '%-10s %4s %10s %8s %8s %8s\n' config runs "remote" "max/mean" "queue" "idle %"
+	for cfg in $CONFIGS; do
+		label=${cfg%%|*}
+		awk -F, -v l="$label" '$1 == l && $2 == "local" && $5 != "gate"' "$CSV" > "$OUT/.sel"
+		[ -s "$OUT/.sel" ] || continue
+		printf '%-10s %4s %10s %8s %8s %8s\n' "$label" "$(wc -l < "$OUT/.sel")" "$(med 24)" "$(med 25)" "$(med 26)" "$(med 27)"
 	done
 	rm -f "$OUT/.sel"
 	echo
