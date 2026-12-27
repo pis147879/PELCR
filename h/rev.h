@@ -31,5 +31,7 @@ int RevFilterAdd(struct messaggio *m, node *n);
 void RevArrive(struct messaggio *m);
 void RevPrintStats(void);
 void RevNoteCold(node *v);
+void RevNoteEot(const node *n, int side); /* an EOT_TAG closes a side: a unary edge that missed ADDREV? */
+void RevTermCounters(long *c);            /* the backend, end of a term: 4 counters (rev.c), then zero */
 
 #endif

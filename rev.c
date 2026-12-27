@@ -53,6 +53,7 @@ long rev_late_cold = 0;  /* nodes holding an ADDREV that become cold afterwards 
 long rev_maxletters = 0; /* the longest weight carried by an ADDREV */
 long rev_maxsemi = 0;    /* the most ADDREV held by a seminode */
 long rev_toolong = 0;    /* unary edges not optimized: their weight is longer than the limit */
+long rev_missed = 0;     /* unary edges known as unary only by a later EOT_TAG: combusted, no ADDREV */
 
 static int rev_enabled = -1;
 static int rev_cap = 0;
@@ -260,6 +261,40 @@ RevArrive(struct messaggio *m) {
 	}
 }
 
+/* An EOT_TAG arrives on the side side of the hot node n (statistics, called before the EOT is
+   counted).  If the side holds one edge only and that edge would have been eligible, it was unary
+   but it came as ADD_TAG, its EOT not yet known at its source: it was combusted with its weight, and
+   the ADDREV that an EOTADD_TAG would have allowed did not happen (rev_missed).  Whether the EOT
+   travels with the last edge (Discharge in combustion.c) depends on the order in which the source
+   received its own edges, so this counts how much ADDREV depends on that order. */
+void
+RevNoteEot(const node *n, int side) {
+	const seminode *s = (side == LEFT) ? &n->left : &n->right;
+	const edge *e, *only = NULL;
+	int k = 0;
+
+	if (!RevEnabled() || (n->sto == OUT) || (s->eot != 0))
+		return;
+	for (e = s->vector; e != NULL; e = e->vector)
+		if (e->sign != REVSIGN) {
+			only = e;
+			k++;
+		}
+	if ((k == 1) && !only->revkeep && (only->creator != size) && (only->side == LEFT) && (only->sto != OUT)
+	    && !WeightIsOne(&only->weight) && (rev_length(&only->weight) <= rev_cap))
+		rev_missed++;
+}
+
+/* the counters of ADDREV of a term in the backend (channel.c), then zero */
+void
+RevTermCounters(long *c) {
+	c[0] = rev_sent;
+	c[1] = rev_forwarded;
+	c[2] = rev_missed;
+	c[3] = rev_toolong;
+	rev_sent = rev_applied = rev_forwarded = rev_cold = rev_late_cold = rev_toolong = rev_missed = 0;
+}
+
 /* AttachNodeToCold: a node that holds an ADDREV becomes cold (statistics) */
 void
 RevNoteCold(node *v) {
@@ -281,7 +316,7 @@ RevPrintStats(void) {
 	if (RevEnabled())
 		printf("(%d) ADDREV              :  %ld sent, %ld weights changed, %ld forwarded, %ld at cold nodes, "
 		       "%ld become cold later, longest %ld letters, at most %ld on a seminode, %ld not done (weight longer "
-		       "than %d letters)\n",
+		       "than %d letters), %ld missed (unary known only by a later EOT)\n",
 		       rank, rev_sent, rev_applied, rev_forwarded, rev_cold, rev_late_cold, rev_maxletters, rev_maxsemi,
-		       rev_toolong, rev_cap);
+		       rev_toolong, rev_cap, rev_missed);
 }

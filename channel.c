@@ -856,6 +856,11 @@ serve_counters(long *c) {
 	c[17] = sink_created_other + sink_created_both / 2; /* cold nodes created (both edges sent from here) */
 	c[18] = sink_ch_records;
 	c[19] = sink_ch_blocks;
+	/* ADDREV and EOT of the term (rev.c, graph.c): how much of the contraction the order allowed */
+	RevTermCounters(&c[20]); /* c[20] sent, c[21] forwarded, c[22] missed, c[23] too long */
+	c[24] = eot_alone;
+	c[25] = eot_with_edge;
+	eot_alone = eot_with_edge = 0;
 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
 	addrev_compositions = failed_compositions = 0;
 	sink_edges = sink_eots = sink_other = sink_bytes = sink_records = sink_batches = 0;
@@ -867,7 +872,7 @@ serve_counters(long *c) {
 	table_init(BookTable[size]);
 }
 
-#define SERVE_COUNTERS 20
+#define SERVE_COUNTERS 26
 
 static void
 serve_term_end(void) {
@@ -890,6 +895,9 @@ serve_term_end(void) {
 	       rank, total[0], total[3], total[4], ch_dropped);
 	printf("(%d) term composition breakdown: ordinary %ld, ADDREV %ld, one-optimizations %ld, failed %ld\n", rank,
 	       total[0], total[6], total[2], total[7]);
+	printf("(%d) term ADDREV and EOT: %ld sent, %ld forwarded, %ld missed (unary known only by a later EOT), %ld too "
+	       "long; EOT %ld alone, %ld with an edge\n",
+	       rank, total[20], total[21], total[22], total[23], total[24], total[25]);
 	if (total[8] + total[9] + total[10] > 0)
 		printf("(%d) frontend sink: %ld edges, %ld EOT, %ld other messages dropped on the ranks (%ld bytes of records); "
 		       "debts +%ld -%ld -%ld, %ld net changes to the gateway in %ld batches, %ld on the channel in %ld blocks\n",
@@ -988,6 +996,7 @@ void
 ServeLoop(int port) {
 	principal_rank = -1; /* the root of a term is in its frontend */
 	OpenFileInitStruct();
+	CombustionSetup(); /* PELCR_AGG_*, PELCR_PLACE*: as in a plain run (they were not read in a backend) */
 	if ((rank == CH_GATEWAY) && (getenv("PELCR_FRONTEND_SINK") != NULL))
 		printf("(%d) PELCR_FRONTEND_SINK is ignored in a backend: each frontend asks for it\n", rank);
 	if (rank == CH_GATEWAY)
@@ -1169,6 +1178,10 @@ frontend_term(void) {
 	printf("(%d) debts of EOT        :  %ld initial, %ld from created nodes, %ld moved here by one, %ld EOT "
 	       "received\n",
 	       rank, debt_initial, debt_created, debt_moved, debt_eot);
+	printf("(%d) ADDREV of the term  :  %ld sent, %ld forwarded, %ld missed (unary known only by a later EOT), %ld "
+	       "too long; EOT %ld alone, %ld with an edge (backend)\n",
+	       rank, backend_counters[20], backend_counters[21], backend_counters[22], backend_counters[23],
+	       backend_counters[24], backend_counters[25]);
 	if (frontend_sink) {
 		/* the cold edges counted and dropped by the ranks: added to those of the frontend (ColdSinkClose) */
 		printf("(%d) frontend sink       :  %ld edges, %ld EOT, %ld other messages dropped by the backend (%ld bytes "

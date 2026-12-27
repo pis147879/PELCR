@@ -1129,6 +1129,7 @@ EdgeArrival(node *n, struct messaggio *msg) {
 /* an EOT_TAG on the side side of n */
 void
 EotArrival(node *n, int side) {
+	RevNoteEot(n, side); /* statistics: a unary edge that missed ADDREV (rev.c) */
 	if (side == LEFT)
 		n->left.eot++;
 	else
@@ -1684,11 +1685,21 @@ AggregationSetup(void) {
 	PlacementSetup();
 }
 
+/* the settings of the aggregation and of the placement (PELCR_AGG_*, PELCR_PLACE*): a plain run takes them in
+   ComputeResult, a backend in ServeLoop (channel.c); before 2026-12-27 the backend never read them */
+void
+CombustionSetup(void) {
+	AggregationSetup();
+}
+
+static double compute_start = 0.0, compute_end = 0.0; /* MPI_Wtime around the computation (PrintResult) */
+
 void
 ComputeResult() {
 	printf("(%d) running...\n", rank);
 	AggregationSetup();
 	ResetDieProtocol();
+	compute_start = MPI_Wtime();
 	while (!end_computation) {
 		if ((maxfires != 0) && (edge_compositions >= maxfires)) {
 			if (size == 1)
@@ -1717,6 +1728,7 @@ ComputeResult() {
 		}
 	};
 
+	compute_end = MPI_Wtime();
 	printf("(%d) ...ending\n", rank);
 	printf("(%d) read back procedure call \n", rank);
 	read_back(principal);
@@ -1792,6 +1804,9 @@ PrintResult() {
 #endif
 
 		printf("(%d) elapsed time        :  %d\n", rank, ((int)finaltime - (int)inittime));
+		/* from the start of the distributed computation to its end on this process, as the elapsed time
+		   of a frontend measures a term (h/channel.h): the same boundaries, to the millisecond */
+		printf("(%d) computation time    :  %.3f s\n", rank, compute_end - compute_start);
 		printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);

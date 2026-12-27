@@ -105,6 +105,7 @@ struct mbuffer {
 };
 
 void ComputeResult();
+void CombustionSetup(void); /* the settings of aggregation and placement (also in a backend) */
 void PrintResult();
 
 int BDumpS(struct mbuffer *);
