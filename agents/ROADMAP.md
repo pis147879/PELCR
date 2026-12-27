@@ -529,12 +529,13 @@ i tempi non si confrontano fra NP, le composizioni al secondo sì (cap 8: 5,5 vo
   (`pgrep -u $USER -fa combustion`) né carichi concorrenti (`uptime`). `scripts/prova-hold.sh` stampa ogni comando
   e scrive `results.csv` e `summary.txt` in `OUTPUT/prova-hold/<host>-<data>/`; una configurazione è
   `"etichetta|VAR=valore,VAR=valore"` (senza spazi). Valori attesi e criteri in MEMORY.
-- [ ] T1, regressione deterministica a 1 rank (il lavoro a 1 rank non dipende dai tempi, i numeri devono essere
-      quelli del cloud): `FILE=dd5.plcr NP=1 REPS=1 MODES=local NOGATE=1 scripts/prova-hold.sh` (default e hold);
+- [x] T1, regressione deterministica a 1 rank (il lavoro a 1 rank non dipende dai tempi, i numeri devono essere
+      quelli del cloud). Passato su iulia il 2026-12-27 per dd5 e dd6 (MEMORY); dd4 con `PELCR_REV=0` non ancora: `FILE=dd5.plcr NP=1 REPS=1 MODES=local NOGATE=1 scripts/prova-hold.sh` (default e hold);
       `FILE=dd6.plcr NP=1 REPS=1 MODES=local NOGATE=1 CONFIGS="hold|PELCR_HOLD=1" scripts/prova-hold.sh`;
       `FILE=dd4.plcr NP=1 REPS=1 NOGATE=1 CONFIGS="rev0|PELCR_REV=0 rev0hold|PELCR_REV=0,PELCR_HOLD=1" scripts/prova-hold.sh`.
 - [ ] T2, gate: `scripts/prova-hold.sh` lo fa per primo (dd6 fsink NP=256 con hold: ok, 226 famiglie, 0 nodi caldi,
       nessun errore di protocollo, tempo del termine entro 88 s). Se non passa, ci si ferma e si guarda il log.
+      Con hold dd7 va meglio a NP=16 che a 256: gate e T3 vanno rifatti anche a NP=16 (`NP=16`).
 - [ ] T3, confronto dd6 NP=256 default/hold, local e fsink, backend nuovo per run: `scripts/prova-hold.sh` (REPS=3;
       meglio `REPS=5` se c'è tempo). Mediana, minimo, massimo e dispersione di composizioni, ADDREV, mancati, archi
       freddi, tempo di calcolo e memoria di picco.
@@ -542,8 +543,19 @@ i tempi non si confrontano fra NP, le composizioni al secondo sì (cap 8: 5,5 vo
       `CONFIGS="default| onepref2|PELCR_ONEPREF=2 place0|PELCR_PLACE=0 ratio10|PELCR_PLACE_RATIO=10 cap4|PELCR_REV_CAP=4
       mirror0|PELCR_MIRROR=0 aggflush0|PELCR_AGG_FLUSH=0" MODES=fsink REPS=3 NOGATE=1 scripts/prova-hold.sh`.
       Poi le stesse sopra hold (`hold|PELCR_HOLD=1 holdplace0|PELCR_HOLD=1,PELCR_PLACE=0 ...`): contano ancora?
-- [ ] T5, scala con hold: `NP=64 NOGATE=1 CONFIGS="hold|PELCR_HOLD=1" scripts/prova-hold.sh`, poi `NP=128`; con il lavoro
-      stabile il tempo di calcolo dà finalmente uno speedup confrontabile fra NP.
+- [x] T5, scala con hold, dd7 local a NP 1-256 (2026-12-27, MEMORY): lavoro quasi costante, il tempo migliore a
+      NP=16 (163,9 s contro 227,2 s a 1 rank, speedup 1,39), poi peggiora fino a 306 s a NP=256.
+- [ ] T10, ampiezza e inattività su iulia (patch del 27 pomeriggio: `idle time`, `queue of actions`, messaggi remoti per
+      composizione e sbilanciamento nel riepilogo): `for np in 1 8 16 32 64; do FILE=dd7.plcr NP=$np REPS=3 MODES=local
+      NOGATE=1 CONFIGS="hold|PELCR_HOLD=1" scripts/prova-hold.sh; done`. Dice se il limite è l'ampiezza (coda per rank
+      piccola, inattività alta già a NP basso) o il costo dei messaggi; lo stesso per dd6 (`FILE=dd6.plcr`).
+- [ ] T11, piazzamento sperimentale contro `LightProcess9` a NP 16 e 32, con hold: `FILE=dd7.plcr NP=16 REPS=3 MODES=local
+      NOGATE=1 CONFIGS="hold|PELCR_HOLD=1 sys|PELCR_HOLD=1,PELCR_PLACE=2,PELCR_SYSTOLE=1000:1000
+      phases|PELCR_HOLD=1,PELCR_PLACE=3" scripts/prova-hold.sh`. Nel cloud non si misurano i tempi.
+- [ ] Politica a fasi (`PELCR_PLACE=3`): trovare un segnale dell'espansione che con hold funzioni (la coda non basta);
+      con `PELCR_PHASE_TRACE=k` si vede l'andamento per rank.
+- [ ] Se l'ampiezza è il limite: cercare il parallelismo fuori dal termine singolo (più termini insieme sul backend,
+      come nell'architettura con più frontend) o con un compromesso fra lavoro e ampiezza (hold solo in parte).
 - [ ] T6, tempo per composizione local contro fsink a lavoro quasi uguale (dati di T3 con hold): se il local resta
       circa 4 volte più lento anche dentro il programma, misurare il protocollo di terminazione del local (avvisi al
       rank 0, controllo O(NP²)) e il traffico prima di cambiare qualcosa.

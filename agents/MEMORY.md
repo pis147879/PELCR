@@ -540,6 +540,52 @@ Test da fare con `PELCR_HOLD` (comandi in ROADMAP, T1-T9): valori attesi e crite
 - T7-T8 correttezza: come nel cloud (45 test, 0 FAIL, risultati identici con e senza hold); l'unica differenza
   ammessa sono i nodi caldi rimasti dopo ki e k2i (spazzatura di K), che variano anche senza hold.
 
+### Scala con `PELCR_HOLD` e piazzamento dei nodi nuovi (2026-12-27, pomeriggio)
+
+- **T1 passato su iulia** (`~/PELCR-hold-test`, le quattro patch più `pelcrexamples/dd7.plcr`): a 1 rank valori
+  identici al cloud. dd5 default 36.031.372 composizioni; dd5 hold 1.068.759 (10 run, 0,768 s di mediana); dd6 hold
+  24.478.141 (10 run, 9,58 s [9,42..9,87]). Le variabili `PELCR_SAFE*` presenti nell'ambiente di quei run non sono
+  lette dal codice: i run sono hold puro.
+- **dd7 con hold su iulia, local, 354 famiglie** (tempo di calcolo; 5 run da NP 8 a 128, 1 run a NP 1 e 256):
+
+| NP | composizioni | tempo mediano [min..max] | speedup | ADDREV mancati | memoria |
+|---:|---:|---|---:|---:|---:|
+| 1 | 628,9 M | 227,2 s | 1,00 | 0 | 19,4 GB |
+| 8 | 632,1 M | 188,7 s [181..194] | 1,20 | 1,0 M | 24,2 GB |
+| 16 | 637,1 M | 163,9 s [159..167] | 1,39 | 5,3 M | 24,6 GB |
+| 32 | 643,1 M | 179,6 s [166..190] | 1,26 | 7,3 M | 25,9 GB |
+| 64 | 651,8 M | 204,7 s [182..215] | 1,11 | 11,1 M | 27,8 GB |
+| 128 | 634,5 M | 240,9 s [233..261] | 0,94 | 0,5 M | 32,7 GB |
+| 256 | 632,8 M | 306,2 s | 0,74 | 0,01 M | 47,8 GB |
+
+  Il lavoro è quasi costante con NP (dispersione 0,1-3,3%); a 1 rank 2,77 M composizioni/s, a 16 rank 0,24 M/s per
+  rank. I mancati crescono fino a NP=64: con hold un ADDREV si perde quando un rank resta senza lavoro e spedisce
+  gli archi trattenuti (segno indiretto di inattività); perché ricalino a 128 e 256 non è chiaro.
+- **Correzione: nel cloud lo speedup non si misura.** Due run di dd6 a 1 rank lanciati insieme impiegano 18,9 s
+  ciascuno, uno da solo 9,2 s: i due core valgono uno. Quindi "ogni rank 3-4 volte più lento", detto nel cloud, era
+  un effetto della macchina. Resta vero che lo speedup del default era soprattutto calo del lavoro (dd5 da 36,0 a
+  11,4 M composizioni da 1 a 2 rank).
+- **Ampiezza (fatto nel cloud, conseguenza da verificare su iulia).** A 1 rank la coda di azioni pronte con hold è
+  piccola: dd5 158 in media (massimo 416), dd6 276 (821), contro dd5 default 6.455 (11.060); gli archi trattenuti
+  sono 0-22 alla volta. Hold toglie lavoro (circa 20 volte) e ampiezza (circa 40 volte): a molti rank ognuno ha
+  poche azioni. Dal 27 ogni rank stampa `idle time` e `queue of actions` (media e massimo della coda vista dalle
+  azioni elaborate), e `prova-hold.sh` ne dà le mediane con i messaggi remoti per composizione e lo sbilanciamento.
+- **Un nodo nuovo va vicino a una delle sorgenti degli archi composti** (come già `LightProcess9`), non sul rank dove
+  nasce: gli archi verso di lui vengono dalle combustioni alle sue sorgenti. Tenerlo dove nasce: 0,50-0,87 messaggi
+  remoti per composizione; vicino a una sorgente: 0,25-0,52 (dd6, NP 2-8, cloud).
+- **Piazzamenti sperimentali** (`distribution.c`, spenti; nel cloud contano i conteggi, non i tempi):
+  - `PELCR_PLACE=2`, sistolico: ogni rank col proprio orologio alterna K nodi vicino a una sorgente e S nodi tutti al
+    rank meno carico. Messaggi remoti / rank più carico sulla media, dd6 hold NP 2, 4, 8: `LightProcess9` 0,43/1,00,
+    0,64/1,02, 0,69/1,09; 1000:1000 0,28/1,11, 0,43/1,22, 0,49/1,79; 1000:100 0,11/1,87, 0,08/3,81, 0,10/7,43. Con
+    poche fasi di invio il lavoro resta dov'era: un nodo spostato è alimentato dalle combustioni alle sue sorgenti.
+  - `PELCR_PLACE=3`, a fasi (disegno di Marco: round robin quando la media mobile della coda cresce, tenere quando è
+    stabile, prova in round robin quando cala, fase finale se la prova non la fa risalire): ogni rank entra nella
+    fase finale dopo il 2-15% dei suoi nodi. Con hold la coda è piccola e salta dentro una finestra, quindi non segue
+    l'aumento dei nodi; `graph_nodes` durante il run cresce soltanto (i nodi si liberano a fine termine). Serve un
+    altro segnale.
+- Nel fsink le composizioni fallite sono le stesse con politiche diverse (dd5 NP=2: 313.082 in default, hold e hold
+  con `PELCR_PLACE=0`, 6 run): un invariante del termine, utile come controllo di completezza.
+
 ## Read-back
 
 - Fino al 2026-10-29 in PELCR (C) il read-back non era implementato: `read_back.c` stampava solo l'indirizzo
