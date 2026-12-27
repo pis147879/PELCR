@@ -584,6 +584,10 @@ Stato: HVM4, HVM2/Bend e BOHM 1.1 confrontati il 2026-12-12 (`agents/hvm/README.
       corretto e molto più veloce di PELCR
 - [x] BOHM 1.1: stesse famiglie; su dd-n I I molto più efficiente (safe operators)
 - [ ] Confronto completo con BOHM: serve l'aritmetica distribuita (sopra)
+- [x] Istruzioni per rifare i confronti (2026-12-27): `scripts/run_bohm.sh` rifà BOHM da zero (52d826a, stessi numeri
+      del 12-12); versioni, comandi e risultati di BOHM, HVM4 e HVM2/Bend in MEMORY.
+- [ ] Riportare `agents/hvm/` nel repo (il 2026-12-27 è nello stash `stash@{0}`) e togliere dagli script i percorsi del
+      cloud; annotare il comando di Bend se si rifà HVM2.
 - [ ] Idea: evitare il bookkeeping sui sottotermini tipabili in EAL (Baillot–Coppola–Dal Lago)
 
 ### NDPELCR: choice non deterministica secondo l'articolo ND-PELCR

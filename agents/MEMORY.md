@@ -292,12 +292,96 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
 - Per ora niente safe operators in PELCR: solo il lavoro sull'accumulo degli unari.
 - Fra due rank i messaggi mantengono l'ordine di invio (serve anche agli EOT).
 
-### Confronti con altre implementazioni (2026-12-12)
+### Confronti con BOHM, HVM4 e HVM2/Bend: risultati e riproduzione (2026-12-12, completato il 2026-12-27)
 
-- `agents/hvm/README.md`: HVM4, HVM2/Bend sbagliano o vanno in crash sulla famiglia dd (Lamping senza oracolo);
-  sul frammento "ammissibile" HVM4 è corretto e molto più veloce. BOHM 1.1 (asperti/BOHM1.1 52d826a) arriva
-  solo alla forma normale di testa debole, quindi si usa dd-n I I: stesse famiglie di PELCR, molto meno lavoro
-  (safe operators); PELCR supera 5 GB già a dd3 I I.
+Dove stanno le cose:
+- `scripts/run_bohm.sh` (2026-12-27): rifà BOHM da zero, clone, checkout di 52d826a, build, run dei termini con le
+  statistiche, un CSV per run (`OUTPUT/bohm/<host>-<data>/results.csv` e un log per termine); stampa ogni comando.
+  `scripts/run_bohm.sh` lancia dd2..dd6 I I e 2 2 2 2 I I; `TERMS="dd3II; raw:(three three I I)"` per altri termini
+  (sintassi di BOHM: applicazioni sempre tra parentesi, associative a sinistra; caricate delta, I, two..six).
+  Variabili: `BOHM_DIR` (default `$HOME/opt/BOHM1.1`), `BOHM_REF`, `LIMIT`, `OUT`, `CC`.
+- Il checkout di BOHM usato il 2026-12-12 era nel workspace cloud di Claude, `/tmp/bohm/src`: clone di
+  https://github.com/asperti/BOHM1.1 al commit 52d826a, sorgenti invariati. Non è né sul Mac né su iulia.
+- `agents/hvm/`: `README.md` con le tabelle; `t/` termini dd per HVM4 (`lib.hvm` incluso con `#include`) e `run.sh`
+  (`run.sh T MAXRSS_MB file args`: tempo e RSS limitati); `bend/` termini per HVM2/Bend; `adm/` frammento
+  ammissibile (`gen.py`, `plcr/`, `cmp.sh`, `cmp2.sh`, risultati in `cmp.txt` e `cmp2.txt`); `cap.sh` (limite di
+  tempo e RSS di un albero di processi). Gli script contengono percorsi del cloud (`/home/claude/hvm/...`,
+  `/home/claude/w/PELCR`, `/tmp/claude-0/...`) da adattare. Dal 2026-12-27 la cartella non è nel working tree del
+  Mac: sta tra i file non tracciati dello stash `stash@{0}` ("preserve local work before aligning with iulia
+  hold-test"); `git checkout 'stash@{0}^3' -- agents/hvm` la rimette.
+- Resoconto anche nel progetto claude.ai, `claude/PELCR-vs-HVM.md`.
+
+**BOHM 1.1** (Asperti, Chroboczek, Giovannetti, Laneve, Gruppioni, Naletto).
+- Sorgente https://github.com/asperti/BOHM1.1, commit 52d826a (2017, l'ultimo). Quel commit allarga gli indici
+  oltre `short` ("for huge computations short int is not enough for indexes"): dd6 I I ha max index 233.284.
+- Build: `make CC=gcc CFLAGS="-O2 -w -fcommon" bohm`, con flex e bison (link `-ll -ly`); `-fcommon` serve da gcc 10
+  in poi. Cloud: Ubuntu 24.04, gcc 13.3.
+- Esecuzione in batch su stdin: `#info "yyyy";;` (accende le quattro statistiche), le definizioni, il termine,
+  `#quit;;`. Esempio:
+  `printf '#info "yyyy";;\ndef delta = \\x.(x x);;\ndef I = \\x.x;;\ndef two = \\f.\\x.(f (f x));;\n((delta (delta two)) I I);;\n#quit;;\n' | bohm`.
+  Righe da leggere: `Total number of interactions`, `Total number of APP-LAMBDA redexes` (le famiglie),
+  `FAN-Interactions`, `Optimization-Rules`, `Unsafe-Rules`, `Max index`, `Max. number of nodes seen`,
+  `Reduction done in U:user S:system seconds`.
+- BOHM riduce fino alla forma normale di testa debole: dd-n da solo costa 19 interazioni e stampa `#<function>`.
+  Per forzare il lavoro si usa dd-n I I (con `I 7`, gli interi di BOHM, il costo è lo stesso e stampa 7). Le famiglie
+  di dd-n I I sono quelle di PELCR sulla forma normale di dd-n (14, 34, 72, 134, 226) più n+2.
+- Risultati, cloud 2026-12-12, rifatti identici il 2026-12-27 con `scripts/run_bohm.sh` (interazioni / famiglie /
+  interazioni fan / regole di ottimizzazione / max index / nodi max / tempo di BOHM user+system / RSS):
+
+| termine | BOHM | PELCR 2026-12-12 (0882246, -O2, 1 processo) | PELCR 2026-12-27 (1 processo) |
+|---|---|---|---|
+| dd2 I I | 136 / 18 / 73 / 22 / 4 / 103 / 0 s | `PELCR_REV=1` 933 composizioni, 18 famiglie | 873 default, 900 con hold |
+| dd3 I I | 1.523 / 39 / 737 / 373 / 55 / 405 / 0 s | oltre 5 GB con REV 1 e 0 (dd3 da solo 13 k) | oltre 6 GB con e senza hold |
+| dd4 I I | 26.310 / 78 / 12.455 / 6.888 / 770 / 6.993 / 0 s | oltre 5 GB | oltre 6 GB con e senza hold |
+| dd5 I I | 525.301 / 141 / 250.281 / 137.439 / 12.503 / 150.079 / 0,04 s | — | — |
+| dd6 I I | 11.664.428 / 234 / 5.599.157 / 3.032.518 / 233.284 / 3.499.275 / 0,9-1,2 s, 246 MB | — | — |
+| 2 2 2 2 I I | 260 / 27 / 138 / 47 / 8 / 120 / 0 s | — | — |
+
+- dd3 neg T true false (booleani di Church forzati con quelli primitivi): BOHM oltre 5,5 GB; con lo stack del reducer
+  portato a 10 M voci (modifica locale ai sorgenti, non conservata) segfault. dd2 dà TRUE con 954 interazioni e 38
+  famiglie. PELCR: dd2 neg T 2.296 composizioni, 36 famiglie; dd3 neg T non finisce in 100 s (180 MB).
+- 2026-12-19, BOHM con un `stats.patch` (non conservato) contro le fusioni di Safe-PELCR: vedi sopra (dd2 I I 22 regole).
+- PELCR sugli stessi termini, 2026-12-27: `pelcrexamples/dd2II.plcr`, `dd3II.plcr`, `dd4II.plcr`
+  (`(((delta)(delta)two)I)I`), lanciati con
+  `printf '#setdir "pelcrexamples" ; #open "dd3II.plcr"\n' | PELCR_REV=1 PELCR_HOLD=1 PELCR_COLD_SINK=count mpirun -np 1 build/combustion.linux -- -loop 10000000`
+  sotto `ulimit -v 6000000` e `timeout 90`: dd3 I I e dd4 I I finiscono in `ALLOCATION FAILURE` in pochi secondi, con
+  e senza hold. Hold riduce dd-n di 20-40 volte ma non tocca dd-n I I: il divario con BOHM resta nelle regole di
+  ottimizzazione (safe operators), che tolgono nodi.
+
+**HVM4** (HigherOrderCO, pre-launch).
+- Sorgente https://github.com/HigherOrderCO/HVM4, commit 6defdfc (ancora HEAD il 2026-12-27); runtime sequenziale.
+  Build dal README: `clang -O2 -o src/hvm src/hvm.c`. Esecuzione: `src/hvm file.hvm -s -C1` (`-s` statistiche, la riga
+  `Itrs` sono le interazioni; `-C<n>` collapse con al più n righe; senza `-C` la forma normale, detta SNF sotto).
+- Termini: `agents/hvm/t/` (`@delta = λ&x. x(x)`, numerali `λ&f. λx. ...`); il frammento ammissibile con
+  `python3 agents/hvm/adm/gen.py <nome> n1,n2,... II|nottrue`, che dà a ogni occorrenza di numerale una definizione e
+  quindi un'etichetta di dup propria; `adm/cmp.sh` confronta PELCR (REV 1 e 0, migliore di 2 run) con HVM4 (migliore
+  di 3) e scrive `adm/cmp.txt`.
+- Limiti del confronto: cloud con 8 GB, RSS 5 GB per run (3 GB per HVM4, 2,5 GB per i test dd), timeout 60 s.
+- Famiglia dd: `two(two)` con la stessa definizione collapse dà `λa.λb.a` (sbagliato), SNF oltre 2,5 GB; δ 2 collapse
+  segfault; dd2 collapse segfault, SNF assert fallito; dd2 not true spazzatura con variabili libere poi segfault;
+  dd3-dd5 not true oltre 2,5 GB in pochi secondi. PELCR: tutti corretti (dd2 256 con 14 famiglie).
+- Frammento ammissibile (PELCR REV1 / REV0, tempo di parete e composizioni; HVM4 tempo e interazioni):
+  ((((2)2)2)I)I 0,43 s/406, 0,44 s/519, 0,003 s/50; (((3)3)I)I 0,43 s/440, 0,44 s/512, 0,003 s/49; ((((3)2)2)I)I
+  0,44 s/900, 0,44 s/3.785, 0,003 s/85; (((((2)2)2)2)I)I 0,54 s/52.857, 0,77 s/840.297, 0,003 s/139; (((4)4)I)I
+  0,46 s/1.108, 0,46 s/2.372, 0,003 s/89; (((5)5)I)I 0,43 s/3.512, 0,43 s/21.457, 0,003 s/141; (((((2)2)2)3)I)I
+  20,6 s/26,6 M (1,17 GB), oltre 5 GB, 0,003 s/210; (((((2)2)3)2)I)I, (((((2)2)3)3)I)I, ((((3)3)3)I)I, ((((4)4)4)I)I:
+  PELCR oltre 5 GB, HVM4 442, 781, 313, 3.280 interazioni; ((((((2)2)2)2)2)I)I PELCR oltre 5 GB (53 s), HVM4
+  0,006 s/262.380; (((((((2)2)2)2)2)2)I)I anche HVM4 oltre 3 GB. Il tempo di PELCR comprende circa 0,42 s di avvio MPI;
+  composizioni e interazioni non sono la stessa unità.
+
+**HVM2/Bend.**
+- `cargo install hvm bend-lang` il 2026-12-12: HVM2 2.0.22 e Bend 0.2.38 (per rifarlo con le stesse versioni
+  `cargo install hvm@2.0.22 bend-lang@0.2.38`). Termini in `agents/hvm/bend/`, scritti inline perché Bend rifiuta le
+  definizioni globali non affini ("attempt to clone a non-affine global reference"). Il comando `bend run...` usato
+  non è registrato: se si rifà, annotarlo.
+- Risultati: `two(two)` dà `<Invalid>` nel read-back; δ 2 errore; dd2 esaurisce la memoria; dd3-dd5 not true errore.
+- Perché HVM sbaglia (documentato): HVM1 guide/HOW.md (cloni di una λ che duplica applicati l'uno all'altro: non
+  definito); Bend docs/dups-and-sups.md ("a variable should not duplicate another variable that itself duplicates
+  some variables"); Bend docs/writing-fusing-functions.md ("Currently hvm is not able to handle operations between
+  church numbers"); HVM3 accetta solo λ lineari o affini. HVM è Lamping senza oracolo: l'etichetta del dup decide
+  staticamente annichilazione o commutazione, e il pattern δ fa incontrare due copie dello stesso duplicatore.
+  PELCR porta l'oracolo nei pesi (i lift !k) ed è corretto, ma sui termini stratificati paga il bookkeeping.
+
 - Riferimenti: A. Asperti, J. Chroboczek, "Safe Operators: Brackets Closed Forever", Applicable Algebra in
   Engineering, Communication and Computing 8(6):437–468, 1997, doi:10.1007/s002000050083; A. Asperti,
   S. Guerrini, "The Optimal Implementation of Functional Programming Languages", CUP 1998, cap. 9 "Safe Nodes".

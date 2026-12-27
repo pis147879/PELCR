@@ -1,0 +1,5 @@
+#def delta = \x.(x)x ;
+#def three = \f.\x.(f)(f)(f)x ;
+#def I = \x.x ;
+(((delta)(delta)three)I)I ;
+#quit ;
