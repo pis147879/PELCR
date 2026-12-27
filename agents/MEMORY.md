@@ -406,8 +406,8 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
 ## Variabilita' del lavoro distribuito su dd6 (2026-12-27)
 
 - Tre coppie local/fsink su iulia, `PELCR_REV=1`, `NP=256`, hanno mantenuto 226 famiglie ma cambiato molto
-  le composizioni: local 556.788.069/100,62 s e 326.315.918/87,67 s; fsink 75.382.646/15,53 s,
-  256.793.694/16,35 s e 274.684.072/17,40 s nelle run osservate.
+  le composizioni: local 556.788.069/100,62 s, 326.315.918/87,67 s e 403.237.421/90,99 s; fsink
+  75.382.646/15,53 s, 256.793.694/16,35 s e 274.684.072/17,40 s.
 - Nel local gli archi freddi aggregati sono variati da 190.577.442 a 101.583.377. I circa 24,6M archi
   `frontend sink` scartati dal backend sono quindi solo traffico non inviato al frontend, non il totale degli
   archi freddi del run local.
