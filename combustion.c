@@ -392,7 +392,7 @@ ResetDieProtocol() {
 static int
 OutgoingPendingCount() {
 	int h;
-	int count = local_pending;
+	int count = local_pending + (int)hold_used; /* the edges kept by PELCR_HOLD are pending work */
 
 	for (h = 0; h < size; h++)
 		count += outcontrol[h];
@@ -1712,6 +1712,8 @@ ComputeResult() {
 			FunReceiveMessages();
 			UpdateDiePendingLoad();
 			FunInteraction();
+			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
+				HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
 			UpdateDieProtocol();
 		}
 		if (THREAD) {
@@ -1819,6 +1821,9 @@ PrintResult() {
 		PrintMessageStats();
 		PrintBookTableStats();
 		printf("(%d) EOT                 :  %ld alone, %ld with an edge (EOTADD)\n", rank, eot_alone, eot_with_edge);
+		if (HoldOn())
+			printf("(%d) PELCR_HOLD          :  %ld edges kept, %ld EOT joined to a kept edge, %ld sends when idle\n",
+			       rank, hold_kept, hold_merged, hold_idle);
 		printf("(%d) max weight length   :  %ld letters (MAXLETTERS %d), %ld written out\n", rank, max_weight_length, MAXLETTERS, max_weight_expanded);
 		printf("(%d) loops               :  %ld\n", rank, lastloop);
 		printf("(%d) computing loops     :  %ld\n", rank, computing_loops);

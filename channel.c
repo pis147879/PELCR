@@ -1018,6 +1018,8 @@ ServeLoop(int port) {
 		}
 		FunReceiveMessages();
 		FunInteraction();
+		if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
+			HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
 		sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
 		if (rank == CH_GATEWAY)
 			ch_flush(0);

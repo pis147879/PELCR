@@ -36,6 +36,9 @@ int NouvelleReservation(int dest);                   /**/
 void PopMessage(struct messaggio *m, struct mbuffer *l);
 void DropMessage(struct mbuffer *l);
 void PushMessage(struct messaggio *m);
+int HoldOn(void);     /* PELCR_HOLD=1: the last edge toward each seminode waits for its EOT (distribution.c) */
+void HoldFlush(void); /* ... a process with nothing else to do sends what it keeps */
+extern long hold_used, hold_kept, hold_merged, hold_idle;
 
 void *ThreadReceiveMsgs();
 void *ThreadInteraction();

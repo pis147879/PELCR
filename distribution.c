@@ -469,11 +469,182 @@ PopMessage(struct messaggio *m, struct mbuffer *l) {
 	return;
 }
 
-/* the message goes to its process: to the queue of this process, or as a record (h/message.h)
-   in the aggregation buffer of another one.  A message whose weight is allocated is pushed once:
-   the copy in the queue, or the record, takes its weight */
+/* PushMessage: the message goes to its process (push_now below), unless PELCR_HOLD keeps it a while.
+   push_now: to the queue of this process, or as a record (h/message.h) in the aggregation buffer of
+   another one.  A message whose weight is allocated is pushed once: the copy in the queue, the
+   record, or the kept copy (PELCR_HOLD) takes its weight. */
+
+/* PELCR_HOLD=1: hold the last edge toward each seminode (experimental, off by default, 2026-12-27).
+   A unary edge B (v -> n) is contracted by ADDREV only when it arrives at n as EOTADD_TAG, its EOT
+   with it (rev.c, RevFilterAdd).  Its source attaches the EOT to an edge only within the combustion
+   that discharges it (Discharge in combustion.c); an edge sent by an earlier combustion, or an EOT
+   that comes from the other side (DischargeSide), travels alone, and the unary edge is combusted with
+   its weight: on dd5 at one rank 8.2 M unary edges are known only by such a later EOT, against 1.5 M
+   ADDREV (rev_missed).  Which of the two happens depends on the order in which the source received
+   its edges.  With this policy a process keeps back the last ADD_TAG toward each seminode (target
+   node and side) that is hot and in this backend: the next ADD toward the same seminode sends it
+   (and is kept in its place), an EOT_TAG toward it rides on it (EOTADD_TAG, the EOT of the last edge
+   sent toward a seminode, as in Discharge), any other message toward it sends it first.  So the
+   messages toward each seminode leave in the same order as before; only the moment changes, and an
+   EOT joins the edge just before it.  Nothing else is reordered: ADDREV, EOT and edges toward the
+   same seminode keep their order (rev.c needs it), and messages toward the frontend (h/channel.h) or
+   toward cold nodes are never kept.  A process sends all it keeps when it has nothing else to do
+   (HoldFlush, called by the loops when idle), so no edge waits for an EOT that depends on it; the
+   end of a plain run counts the kept edges as pending work (OutgoingPendingCount). */
+static int hold_on = -1;
+typedef struct hold_slot {
+	struct messaggio m;
+	int used;
+} hold_slot;
+static hold_slot *hold_tab = NULL;
+static long hold_cap = 0;
+long hold_used = 0;
+long hold_kept = 0, hold_merged = 0, hold_idle = 0; /* edges kept, EOT joined to a kept edge, idle sends */
+
+static void push_now(struct messaggio *m);
+
+int
+HoldOn(void) {
+	if (hold_on < 0) {
+		const char *v = getenv("PELCR_HOLD");
+		hold_on = (v != NULL && v[0] != '\0' && v[0] != '0');
+		if (hold_on && rank == 0)
+			printf("(%d) PELCR_HOLD=1: the last edge toward each seminode waits for its EOT (experimental)\n", rank);
+	}
+	return hold_on;
+}
+
+static unsigned long
+hold_hash(const struct messaggio *m) {
+	unsigned long x = (unsigned long)m->vtarget.rankpuit * 0x9E3779B97F4A7C15UL;
+	x ^= (unsigned long)m->vtarget.creator * 0xC2B2AE3D27D4EB4FUL;
+	x ^= (unsigned long)(size_t)m->vtarget.source * 0x165667B19E3779F9UL;
+	x ^= (unsigned long)m->side;
+	x ^= x >> 29;
+	x *= 0xBF58476D1CE4E5B9UL;
+	x ^= x >> 32;
+	return x;
+}
+
+static int
+hold_same(const struct messaggio *a, const struct messaggio *b) {
+	return (a->vtarget.rankpuit == b->vtarget.rankpuit) && (a->vtarget.creator == b->vtarget.creator)
+	       && (a->vtarget.source == b->vtarget.source) && (a->side == b->side);
+}
+
+/* the slot that holds an edge toward the seminode of m, or -1 */
+static long
+hold_find(const struct messaggio *m) {
+	unsigned long i;
+
+	if (hold_used == 0)
+		return -1;
+	for (i = hold_hash(m) % (unsigned long)hold_cap; hold_tab[i].used; i = (i + 1) % (unsigned long)hold_cap)
+		if (hold_same(&hold_tab[i].m, m))
+			return (long)i;
+	return -1;
+}
+
+static void
+hold_insert(const struct messaggio *m) {
+	unsigned long i;
+
+	if (2 * (hold_used + 1) > hold_cap) {
+		hold_slot *old = hold_tab;
+		long oldcap = hold_cap, j;
+		hold_cap = (hold_cap == 0) ? 4096 : 2 * hold_cap;
+		hold_tab = (hold_slot *)calloc((size_t)hold_cap, sizeof(hold_slot));
+		if (hold_tab == NULL) {
+			fprintf(stderr, "(%d) PELCR: no memory for the kept edges (PELCR_HOLD)\n", rank);
+			exit(-1);
+		}
+		hold_used = 0;
+		for (j = 0; j < oldcap; j++)
+			if (old[j].used)
+				hold_insert(&old[j].m);
+		free(old);
+	}
+	for (i = hold_hash(m) % (unsigned long)hold_cap; hold_tab[i].used; i = (i + 1) % (unsigned long)hold_cap)
+		;
+	memcpy(&hold_tab[i].m, m, sizeof(struct messaggio)); /* it takes its weight (h/message.h) */
+	hold_tab[i].used = 1;
+	hold_used++;
+}
+
+/* the kept edge of slot i leaves the table (linear probing: the slots after it move back) */
+static void
+hold_take(long i0, struct messaggio *out) {
+	unsigned long i = (unsigned long)i0, j = i, h, cap = (unsigned long)hold_cap;
+
+	memcpy(out, &hold_tab[i].m, sizeof(struct messaggio));
+	for (;;) {
+		j = (j + 1) % cap;
+		if (!hold_tab[j].used)
+			break;
+		h = hold_hash(&hold_tab[j].m) % cap;
+		if ((i <= j) ? ((h <= i) || (h > j)) : ((h <= i) && (h > j))) {
+			hold_tab[i] = hold_tab[j];
+			i = j;
+		}
+	}
+	hold_tab[i].used = 0;
+	hold_used--;
+}
+
+/* nothing else to do: every kept edge leaves, as it is (an ADD_TAG) */
+void
+HoldFlush(void) {
+	long i;
+
+	if (hold_used == 0)
+		return;
+	hold_idle++;
+	for (i = 0; i < hold_cap; i++)
+		if (hold_tab[i].used) {
+			struct messaggio m;
+			memcpy(&m, &hold_tab[i].m, sizeof(struct messaggio));
+			hold_tab[i].used = 0;
+			push_now(&m);
+		}
+	hold_used = 0;
+}
+
 void
 PushMessage(struct messaggio *m) {
+	long i;
+	struct messaggio held;
+
+	if (!HoldOn()) {
+		push_now(m);
+		return;
+	}
+	i = hold_find(m);
+	if ((m->tpy == ADD_TAG) && (m->vtarget.sto != OUT) && (m->vtarget.rankpuit >= 0) && (m->vtarget.rankpuit < size)) {
+		if (i >= 0) { /* the edge kept before it leaves, this one is kept */
+			hold_take(i, &held);
+			push_now(&held);
+		}
+		hold_insert(m);
+		hold_kept++;
+		return;
+	}
+	if (i >= 0) {
+		hold_take(i, &held);
+		if (m->tpy == EOT_TAG) { /* the EOT rides on the last edge toward its seminode */
+			held.tpy = EOTADD_TAG;
+			eot_alone--;
+			eot_with_edge++;
+			hold_merged++;
+			push_now(&held);
+			return;
+		}
+		push_now(&held); /* any other message toward the seminode: the kept edge goes first */
+	}
+	push_now(m);
+}
+
+static void
+push_now(struct messaggio *m) {
 	char *lout;
 	// int h,packet_action_count;
 	int packet_action_count; /* the receiver reads an int (FunReceiveMessages) */
