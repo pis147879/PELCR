@@ -11,7 +11,7 @@
 #
 # Usage (from the root of the PELCR repository, or anywhere):
 #   scripts/run_bohm.sh                      the default terms: dd2..dd6 I I and 2 2 2 2 I I
-#   TERMS="dd2II dd3II" scripts/run_bohm.sh  a subset; a term is dd<n>II (n = 2..6), 2222II, or raw:<BOHM term>
+#   TERMS="dd2II dd3II" scripts/run_bohm.sh  a subset; a term is dd<n>II (n = 2..8), 2222II, or raw:<BOHM term>
 #   TERMS="dd2II; raw:(three three I I)" ... separate with ';' when a raw term has spaces (BOHM syntax:
 #   applications always in parentheses, left associative; definitions delta I two..six are loaded)
 # Variables (default): BOHM_DIR ($HOME/opt/BOHM1.1)  BOHM_REF (52d826a)  LIMIT (120 s for a term, with timeout)
@@ -65,6 +65,8 @@ term_of() {
 	dd4II) echo "((delta (delta four)) I I)" ;;
 	dd5II) echo "((delta (delta five)) I I)" ;;
 	dd6II) echo "((delta (delta six)) I I)" ;;
+	dd7II) echo "((delta (delta (\\f.\\x.(f (f (f (f (f (f (f x))))))))) I I)" ;;
+	dd8II) echo "((delta (delta (\\f.\\x.(f (f (f (f (f (f (f (f x)))))))))) I I)" ;;
 	2222II) echo "(two two two two I I)" ;;
 	raw:*) echo "${1#raw:}" ;;
 	*) return 1 ;;
