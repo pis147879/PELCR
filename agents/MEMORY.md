@@ -403,6 +403,20 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
 - Test: `python3 agents/readback/test_c_readback.py --random 200 --seed 7` (serve `NDPELCR_PYTHON`);
   confronto con il prototipo Wolfram: `agents/readback/compare_wolfram.py` (wolframscript o Mathics 3).
 
+## Variabilita' del lavoro distribuito su dd6 (2026-12-27)
+
+- Tre coppie local/fsink su iulia, `PELCR_REV=1`, `NP=256`, hanno mantenuto 226 famiglie ma cambiato molto
+  le composizioni: local 556.788.069/100,62 s e 326.315.918/87,67 s; fsink 75.382.646/15,53 s,
+  256.793.694/16,35 s e 274.684.072/17,40 s nelle run osservate.
+- Nel local gli archi freddi aggregati sono variati da 190.577.442 a 101.583.377. I circa 24,6M archi
+  `frontend sink` scartati dal backend sono quindi solo traffico non inviato al frontend, non il totale degli
+  archi freddi del run local.
+- L'ipotesi corrente e' che l'ordine di arrivo MPI cambi il percorso ADDREV: con `MINPRIORITY=1` i messaggi
+  entrano nella coda FIFO nell'ordine di ricezione; `LightProcess7/9` puo' inoltre collocare i nuovi nodi su
+  rank diversi. Il risultato semantico resta stabile (226 famiglie), mentre il lavoro materializzato varia.
+- Prima di cambiare l'algoritmo, confrontare una politica di scheduling/placement deterministica con la corrente,
+  usando lo stesso input, `PELCR_REV`, `NP`, sink e contatori separati per ordinary/ADDREV/cold/debts.
+
 ## Read-back
 
 - Fino al 2026-10-29 in PELCR (C) il read-back non era implementato: `read_back.c` stampava solo l'indirizzo

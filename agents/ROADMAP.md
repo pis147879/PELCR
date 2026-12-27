@@ -505,6 +505,11 @@ i tempi non si confrontano fra NP, le composizioni al secondo sì (cap 8: 5,5 vo
 - [ ] Dopo la separazione dei contatori, confrontare `PELCR_REV_CAP` e `NP` usando sia i tempi sia il lavoro per
       categoria; il solo `edge_compositions` non distingue l'effetto dell'aggregazione da quello della schedulazione
       distribuita.
+- [ ] Rendere misurabile e riproducibile l'ordine di lavoro dd6: con `MINPRIORITY=1` la coda e' FIFO ma l'ordine
+      di ricezione MPI e' variabile; confrontare una coda/tie-break deterministico e le politiche `PELCR_PLACE=0/1`
+      prima di scegliere quella che porta stabilmente al minimo delle composizioni senza cambiare le 226 famiglie.
+- [x] Prima campagna di ripetizioni local/fsink su iulia (2026-12-27): la variabilita' e' reale e di grandezza
+      molto superiore ai 24M archi del sink. Local 326--557M composizioni; fsink 75--275M; famiglie sempre 226.
 - [ ] Curva di speedup della versione attuale su godel:
       `PELCR_REV=1 PELCR_COLD_SINK=count make bench TESTFILE=dd5.plcr NPS="1 2 4 8 16 32 64" OUTDIR=OUTPUT/bench-rev1`
       e lo stesso con `PELCR_REV=0` e `OUTDIR=OUTPUT/bench-rev0`
