@@ -505,11 +505,22 @@ i tempi non si confrontano fra NP, le composizioni al secondo sì (cap 8: 5,5 vo
 - [ ] Dopo la separazione dei contatori, confrontare `PELCR_REV_CAP` e `NP` usando sia i tempi sia il lavoro per
       categoria; il solo `edge_compositions` non distingue l'effetto dell'aggregazione da quello della schedulazione
       distribuita.
-- [ ] Rendere misurabile e riproducibile l'ordine di lavoro dd6: con `MINPRIORITY=1` la coda e' FIFO ma l'ordine
-      di ricezione MPI e' variabile; confrontare una coda/tie-break deterministico e le politiche `PELCR_PLACE=0/1`
-      prima di scegliere quella che porta stabilmente al minimo delle composizioni senza cambiare le 226 famiglie.
-- [x] Prima campagna di ripetizioni local/fsink su iulia (2026-12-27): la variabilita' e' reale e di grandezza
-      molto superiore ai 24M archi del sink. Local 326--557M composizioni; fsink 75--275M; famiglie sempre 226.
+- [x] Corretto il significato dei contatori local/backend (2026-12-27): `edge_compositions` conta in entrambi
+      i casi i tentativi ordinari prima di `product()` in `NodeCombustion`; `serve_counters` legge quel valore
+      e `serve_term_end` lo somma sui rank. Non e' un sottoinsieme filtrato dal sink. Gli archi freddi scartati
+      misurano messaggi eliminati, non composizioni sul grafo freddo; ADDREV ha un contatore separato.
+- [x] Raccolte tre coppie local/fsink su iulia (2026-12-27): local 326--557M composizioni, fsink 75--275M,
+      famiglie sempre 226. Dati e percorsi in MEMORY; osservata dispersione, non ancora dimostrata la causa.
+- [ ] Verificare su dd6 binario/opzioni, raccolta/reset e confini dei contatori, assenza di lavoro di altri
+      termini e completezza della terminazione; normalizzare i tempi end-to-end prima del confronto.
+      Le 226 famiglie non bastano a provare la correttezza: controllare protocollo e read-back sui casi piccoli.
+- [ ] Isolare l'effetto di ordine MPI, orientamento e ADDREV con una variabile alla volta, partendo dalle
+      opzioni esistenti (placement, orientamento, preferenza dell'uno, cap, batching). Usare backend nuovi,
+      run senza carichi concorrenti e piu' ripetizioni; per prova-fsink isolato impostare `TERM_NPS= RB_FILES=`.
+- [ ] Sperimentare una politica di controllo disattivata per default, preservando l'ordine causale fra ADDREV,
+      archi ed EOT. Valutare mediana, dispersione, caso peggiore, memoria e contatori separati: determinismo
+      non garantisce il minimo globale. Gate dd6 backend NP=256 con tempo confrontabile con ~88 s prima
+      della batteria completa; FFI incluse GMP sempre NP=1.
 - [ ] Curva di speedup della versione attuale su godel:
       `PELCR_REV=1 PELCR_COLD_SINK=count make bench TESTFILE=dd5.plcr NPS="1 2 4 8 16 32 64" OUTDIR=OUTPUT/bench-rev1`
       e lo stesso con `PELCR_REV=0` e `OUTDIR=OUTPUT/bench-rev0`

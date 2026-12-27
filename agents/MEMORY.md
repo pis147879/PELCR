@@ -79,6 +79,22 @@ concatenazioni/applicazioni ADDREV e `one_optimizations` era già presente. I co
 scritti nei log/stats, inclusi nel read-back e restituiti dal backend persistente; `scripts/test_classes.sh` li salva
 nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura soltanto il codice ADDREV esistente.
 
+### Correzione: significato dei contatori local/backend (2026-12-27)
+
+- `NodeCombustion` (`combustion.c`) incrementa `edge_compositions` prima di ogni chiamata a `product()`:
+  conta i tentativi di composizione ordinaria, inclusi quelli falliti e quelli risolti con l'ottimizzazione
+  dell'uno. `failed_compositions` e `one_optimizations` descrivono esiti di quei tentativi, non lavoro
+  aggiuntivo da sommare al conteggio ordinario; `addrev_compositions` conta separatamente le applicazioni ADDREV.
+- Nel local `make bench` somma le statistiche dei rank; nel backend `serve_counters` legge lo stesso
+  `edge_compositions` in `c[0]` e `serve_term_end` somma i valori dei rank (`channel.c`). La precedente
+  spiegazione secondo cui i due contatori misurerebbero operazioni diverse o un sottoinsieme filtrato dal
+  sink non e' supportata dal codice: il significato del contatore e' lo stesso.
+- Il sink scarta messaggi verso il grafo freddo e ne aggrega i debiti; non elimina composizioni da eseguire
+  sul grafo freddo. Il numero di archi scartati non e' un numero di composizioni risparmiate. Un effetto
+  indiretto sull'ordine di lavoro e' un'ipotesi da misurare, non una spiegazione gia' dimostrata.
+- Stesso significato non garantisce identici confini di misura: verificare raccolta/reset per termine,
+  lavoro residuo, completezza della terminazione e tempi prima di attribuire i divari ad ADDREV o MPI.
+
 ### 2026-12-19: frontend Lean, strada 1 (solo la sintassi)
 
 - Marco ha scelto la strada 1 di `claude/PELCR-frontend-backend.md`. File nuovi `lean.fl`, `lean.y`, `h/lean.h`,
@@ -405,17 +421,35 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
 
 ## Variabilita' del lavoro distribuito su dd6 (2026-12-27)
 
-- Tre coppie local/fsink su iulia, `PELCR_REV=1`, `NP=256`, hanno mantenuto 226 famiglie ma cambiato molto
-  le composizioni: local 556.788.069/100,62 s, 326.315.918/87,67 s e 403.237.421/90,99 s; fsink
-  75.382.646/15,53 s, 256.793.694/16,35 s e 274.684.072/17,40 s.
-- Nel local gli archi freddi aggregati sono variati da 190.577.442 a 101.583.377. I circa 24,6M archi
-  `frontend sink` scartati dal backend sono quindi solo traffico non inviato al frontend, non il totale degli
-  archi freddi del run local.
-- L'ipotesi corrente e' che l'ordine di arrivo MPI cambi il percorso ADDREV: con `MINPRIORITY=1` i messaggi
-  entrano nella coda FIFO nell'ordine di ricezione; `LightProcess7/9` puo' inoltre collocare i nuovi nodi su
-  rank diversi. Il risultato semantico resta stabile (226 famiglie), mentre il lavoro materializzato varia.
-- Prima di cambiare l'algoritmo, confrontare una politica di scheduling/placement deterministica con la corrente,
-  usando lo stesso input, `PELCR_REV`, `NP`, sink e contatori separati per ordinary/ADDREV/cold/debts.
+- Tre coppie local/fsink su iulia, `PELCR_REV=1`, `NP=256`, hanno riportato questi risultati (tutte `ok`,
+  226 famiglie). I tempi sono quelli dei rispettivi launcher, non ancora normalizzati agli stessi confini.
+
+| Run | Modalita' | Composizioni ordinarie | Archi freddi | Tempo riportato (s) |
+| --- | --- | ---: | ---: | ---: |
+| 1 | local | 556788069 | 190577442 | 100.62 |
+| 2 | local | 326315918 | 101583377 | 87.67 |
+| 3 | local | 403237421 | 131017750 | 90.99 |
+| 1 | fsink | 75382646 | 19960020 | 15.527 |
+| 2 | fsink | 256793694 | 85412121 | 16.353 |
+| 3 | fsink | 274684072 | 89906620 | 17.404 |
+
+- Evidenza: su iulia, repository `/raid/homespace/marpedicini/PELCR-anthropic/PELCR`, directory
+  `LOGS/dd6-local-fsink-controlled-20261226-112500/rep-{1,2,3}-{local,fsink}/`, file `results.csv` e log
+  indicati nelle righe dd6. Revisione dichiarata `59b16cf`; verificare anche corrispondenza del binario,
+  sorgenti e opzioni effettive (`PELCR_RUNS`, cap, orientamento, placement, MPI, `-loop`). Il wrapper ha
+  eseguito anche test accessori: isolare dd6 con `TERM_NPS= RB_FILES=` in `scripts/prova-fsink.sh`.
+- I circa 24,6M archi scartati appartengono a un precedente run fsink, non sono una costante del sink.
+  Non confrontarli come se fossero archi mancanti nello stesso run local: qui anche gli archi freddi fsink
+  variano da circa 20M a 90M. Questi numeri non dimostrano una diversa definizione di `edge_compositions`.
+- La dispersione dei contatori e' osservata; la sua causa non e' ancora isolata. Con `MINPRIORITY=1`
+  la coda e' FIFO, ma l'ordine di ricezione MPI e il placement possono influenzare orientamenti e ADDREV.
+  Prima di attribuire il divario a questo meccanismo, escludere errori di raccolta/reset dei contatori,
+  lavoro di altri termini e terminazione prematura. Le 226 famiglie sono un controllo necessario, non
+  una prova completa di correttezza: servono anche invarianti di protocollo e read-back su termini piccoli.
+- Obiettivo: ridurre lavoro, dispersione e caso peggiore con esperimenti su una sola variabile alla volta.
+  Determinismo non implica minimo lavoro; non introdurre un tie-break che violi l'ordine causale fra
+  ADDREV, archi ed EOT, e non promettere il minimo globale. Confrontare prima le opzioni esistenti e
+  validare una politica sperimentale disattivata per default prima di modificare quella di produzione.
 
 ## Read-back
 
