@@ -1,0 +1,8 @@
+@ctru = λt. λf. t
+@cfal = λt. λf. f
+@cnot = λb. λt. λf. b(f, t)
+@delta = λ&x. x(x)
+@two   = λ&f. λx. f(f(x))
+@three = λ&f. λx. f(f(f(x)))
+@four  = λ&f. λx. f(f(f(f(x))))
+@five  = λ&f. λx. f(f(f(f(f(x)))))

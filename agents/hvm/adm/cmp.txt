@@ -1,0 +1,37 @@
+2,2,2 pelcr_rev1 .432415646 rc=0 comp=406 peak=14MB
+2,2,2 pelcr_rev0 .437722487 rc=0 comp=519 peak=14MB
+2,2,2 hvm4 .003174512 λa.a [2m#5 Itrs: 50
+3,3 pelcr_rev1 .434627726 rc=0 comp=440 peak=14MB
+3,3 pelcr_rev0 .436100610 rc=0 comp=512 peak=14MB
+3,3 hvm4 .003216940 λa.a [2m#4 Itrs: 49
+3,2,2 pelcr_rev1 .435799426 rc=0 comp=900 peak=14MB
+3,2,2 pelcr_rev0 .435197530 rc=0 comp=3785 peak=14MB
+3,2,2 hvm4 .003095708 λa.a [2m#8 Itrs: 85
+2,2,2,2 pelcr_rev1 .539315872 rc=0 comp=52857 peak=18MB
+2,2,2,2 pelcr_rev0 .765049196 rc=0 comp=840297 peak=35MB
+2,2,2,2 hvm4 .003016353 λa.a [2m#1 Itrs: 139
+2,2,3,3 pelcr_rev1 16.373512876 rc=137 comp=? peak=3891MB
+2,2,3,3 pelcr_rev0 12.382165959 rc=137 comp=? peak=2220MB
+2,2,3,3 hvm4 .002772166 λa.a [2m#7 Itrs: 781
+4,4 pelcr_rev1 .456386127 rc=0 comp=1108 peak=14MB
+4,4 pelcr_rev0 .458995758 rc=0 comp=2372 peak=14MB
+4,4 hvm4 .002885430 λa.a [2m#8 Itrs: 89
+2,2,3,2 pelcr_rev1 18.096300557 rc=137 comp=? peak=3128MB
+2,2,3,2 pelcr_rev0 23.156729457 rc=137 comp=? peak=2874MB
+2,2,3,2 hvm4 .003769618 λa.a [2m#4 Itrs: 442
+2,2,2,3 pelcr_rev1 25.277646384 rc=0 comp=26634140 peak=1160MB
+2,2,2,3 pelcr_rev0 25.644939873 rc=137 comp=? peak=2945MB
+2,2,2,3 hvm4 .002787592 λa.a [2m#2 Itrs: 210
+3,3,3 pelcr_rev1 20.319490700 rc=137 comp=? peak=5003MB
+3,3,3 pelcr_rev0 24.222923347 rc=137 comp=? peak=5017MB
+3,3,3 hvm4 .003407011 λa.a [2m#3 Itrs: 313
+2,2,2,2,2 pelcr_rev1 53.338813762 rc=137 comp=? peak=5009MB
+2,2,2,2,2 pelcr_rev0 58.434714823 rc=137 comp=? peak=5005MB
+2,2,2,2,2 hvm4 .006291381 λa.a [2m#2 Itrs: 262380
+4,4,4 pelcr_rev1 17.241354857 rc=137 comp=? peak=5001MB
+4,4,4 pelcr_rev0 19.431321316 rc=137 comp=? peak=5024MB
+4,4,4 hvm4 .003060950 λa.a [2m#3 Itrs: 3280
+5,5 pelcr_rev1 .434311467 rc=0 comp=3512 peak=14MB
+5,5 pelcr_rev0 .427963633 rc=0 comp=21457 peak=14MB
+5,5 hvm4 .003082060 λa.a [2m#1 Itrs: 141
+ALLDONE

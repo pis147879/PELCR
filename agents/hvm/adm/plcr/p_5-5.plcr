@@ -1,0 +1,7 @@
+#def two = \f.\x.(f)(f)x ;
+#def three = \f.\x.(f)(f)(f)x ;
+#def four = \f.\x.(f)(f)(f)(f)x ;
+#def five = \f.\x.(f)(f)(f)(f)(f)x ;
+#def I = \x.x ;
+(((five)five)I)I ;
+#quit ;

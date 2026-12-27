@@ -1,0 +1,10 @@
+2,2,3,3 pelcr_rev1 19.040799174 rc=137 comp=? peak=5017MB
+2,2,3,3 pelcr_rev0 24.274309352 rc=137 comp=? peak=5015MB
+2,2,3,3 hvm4 .002927578 λa.a [2m#7 Itrs: 781
+2,2,3,2 pelcr_rev1 25.705892190 rc=137 comp=? peak=5017MB
+2,2,3,2 pelcr_rev0 34.664459464 rc=137 comp=? peak=5011MB
+2,2,3,2 hvm4 .003617649 λa.a [2m#4 Itrs: 442
+2,2,2,3 pelcr_rev1 20.597525515 rc=0 comp=26634140 peak=1166MB
+2,2,2,3 pelcr_rev0 35.027869050 rc=137 comp=? peak=5001MB
+2,2,2,3 hvm4 .002663576 λa.a [2m#2 Itrs: 210
+ALLDONE

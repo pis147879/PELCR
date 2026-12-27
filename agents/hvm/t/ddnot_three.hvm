@@ -1,0 +1,2 @@
+#include "lib.hvm"
+@main = @delta(@delta(@three), @cnot, @ctru)

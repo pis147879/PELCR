@@ -1,0 +1,2 @@
+#include "lib.hvm"
+@main = @two(@two)

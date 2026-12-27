@@ -1,0 +1,8 @@
+@id = λx. x
+@ctru = λt. λf. t
+@cfal = λt. λf. f
+@cnot = λb. λt. λf. b(f, t)
+@n0 = λ&f. λx. f(f(x))
+@n1 = λ&f. λx. f(f(x))
+@n2 = λ&f. λx. f(f(x))
+@main = @n0(@n1, @n2, @id, @id)
