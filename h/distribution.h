@@ -28,6 +28,7 @@ void buf_flush(); /**/
 int LightProcess7(int dest);                           /**/
 struct edge;
 int LightProcess9(int dest, struct edge *XI, struct edge *XJ); /* node near a source (2026-12-19) */
+void PlacementStats(void); /* PELCR_PLACE=2: nodes moved by the spread phases */
 void PlacementSetup(void);                                       /* PELCR_PLACE, PELCR_PLACE_RATIO */
 void ResetLightProcessPolicy(void);                    /**/
 

@@ -280,6 +280,48 @@ LightProcess7(int dest) {
    PELCR_PLACE=0 gives back LightProcess7 (with its drain mode); PELCR_PLACE_RATIO sets place_ratio. */
 static int place_policy = 1, place_ratio = 50;
 
+/* PELCR_PLACE=2, systolic placement (experimental, 2026-12-27): each rank alternates, on its own clock
+   (the new nodes it places, no global phase), a keep phase of systole_keep nodes, all near one of their
+   sources as in LightProcess9 without its round-robin branch, and a spread phase of systole_spread nodes,
+   all to one rank: the least loaded rank at the start of the phase (a rank not heard from counts as idle),
+   if it is known to have less than place_ratio percent of the local load (otherwise the spread phase keeps them near their sources too).
+   The nodes of a spread phase go together.  PELCR_SYSTOLE=keep:spread[:h] (default 1000:100; with h the keep
+   phase places the node here).  Cloud, dd6 with PELCR_HOLD (remote records per composition / most loaded
+   rank over the mean) at NP 2, 4, 8: LightProcess9 0.43/1.00, 0.64/1.02, 0.69/1.09; 1000:1000 0.28/1.11,
+   0.43/1.22, 0.49/1.79; 1000:100 0.11/1.87, 0.08/3.81, 0.10/7.43: a moved node is fed by the combustions
+   at its sources, which stay where they are, so rare spread phases leave the work on its rank. */
+static long systole_keep = 1000, systole_spread = 100, systole_clock = 0, systole_moved = 0, systole_bursts = 0;
+static int systole_target = -1, systole_here = 0;
+
+/* PELCR_PLACE=3, placement by phases (experimental, 2026-12-27, Marco's design).  Each rank follows its own
+   queue of pending actions with a moving average (exponential, weight phase_ema percent), sampled every
+   phase_window nodes that it places; the growth of a window is compared with the previous one, relative
+   to the average (plus PHASE_FLOOR actions).  No global phase: each rank decides by its own queue.
+   EXPAND  the average grows by more than phase_up percent: the new nodes go round robin.
+   KEEP    the average is stable: the new nodes stay near one of their sources, as in LightProcess9 without
+           its round-robin branch (PELCR_PHASE_KEEP=here: on this rank; it gives more remote messages, since
+           the edges toward a new node come from the combustions at its sources).
+           It grows again by more than phase_up percent: EXPAND.  It falls by more than phase_down percent
+           (the work slows down): PROBE.
+   PROBE   phase_probe windows in round robin; then, if the average is above its value at the start of
+           the probe, KEEP (and EXPAND at the next window if it grows fast); if not, FINAL when the average
+           is below phase_final percent of the highest average of this rank (the tail of the term),
+           otherwise KEEP again.  (A probe alone almost always fails: round robin sends the new nodes away,
+           so the local queue does not grow even when the term is still expanding.)
+   FINAL   every new node stays here until the end of the term.
+   PELCR_PHASES=window:ema:up:down:probe[:final] (default 1000:25:10:10:2:25); PELCR_PHASE_TRACE=k prints the
+   average every k windows.  Cloud, dd6 with PELCR_HOLD at NP 2-8 (one effective core: counts, not times):
+   every rank enters FINAL after 2-15% of its nodes; with PELCR_HOLD the queue is small (tens to hundreds
+   of actions) and jumps within a window, so it does not show the growth of the nodes. */
+enum { PH_EXPAND, PH_KEEP, PH_PROBE, PH_FINAL, PH_N };
+static const char *phase_name[PH_N] = {"expand", "keep", "probe", "final"};
+#define PHASE_FLOOR 100.0
+static long phase_window = 1000, phase_ema = 25, phase_up = 10, phase_down = 10, phase_probe = 2, phase_final = 25;
+static int phase_keep_source = 1, phase = PH_KEEP, phase_rr = 0, phase_trace = 0;
+static long phase_clock = 0, phase_probe_left = 0, phase_nodes[PH_N], phase_windows[PH_N], phase_changes = 0,
+            phase_final_at = -1;
+static double phase_avg = 0.0, phase_avg_prev = 0.0, phase_probe_base = 0.0, phase_avg_max = 0.0;
+
 void
 PlacementSetup(void) {
 	const char *v;
@@ -288,9 +330,163 @@ PlacementSetup(void) {
 		place_policy = atoi(v);
 	if ((v = getenv("PELCR_PLACE_RATIO")) != NULL && atoi(v) > 0)
 		place_ratio = atoi(v);
-	if (rank == 0 && (place_policy == 0 || place_ratio != 50))
+	if ((v = getenv("PELCR_SYSTOLE")) != NULL) {
+		long k = 0, sp = 0;
+		char mode = 0;
+		if (((sscanf(v, "%ld:%ld:%c", &k, &sp, &mode) >= 2) || (sscanf(v, "%ld,%ld", &k, &sp) == 2)) && (k >= 0) && (sp >= 0) && (k + sp > 0)) {
+			systole_keep = k;
+			systole_spread = sp;
+			systole_here = (mode == 'h'); /* keep:spread:h, the keep phase places the node here */
+		}
+	}
+	if ((v = getenv("PELCR_PHASES")) != NULL) {
+		long w = 0, e = 0, u = 0, d = 0, pr = 0, f = phase_final;
+		if ((sscanf(v, "%ld:%ld:%ld:%ld:%ld:%ld", &w, &e, &u, &d, &pr, &f) >= 5) && (w > 0) && (e > 0) && (e <= 100) &&
+		    (u >= 0) && (d >= 0) && (pr > 0) && (f >= 0) && (f <= 100)) {
+			phase_final = f;
+			phase_window = w;
+			phase_ema = e;
+			phase_up = u;
+			phase_down = d;
+			phase_probe = pr;
+		}
+	}
+	if ((v = getenv("PELCR_PHASE_TRACE")) != NULL)
+		phase_trace = atoi(v); /* print the moving average every phase_trace windows */
+	if ((v = getenv("PELCR_PHASE_KEEP")) != NULL)
+		phase_keep_source = (strcmp(v, "here") != 0);
+	if (rank == 0 && (place_policy == 0 || place_policy >= 2 || place_ratio != 50))
 		printf("(0) placement of the new nodes: %s, ratio %d %%\n",
-		       place_policy ? "LightProcess9" : "LightProcess7", place_ratio);
+		       (place_policy == 3) ? "phases" : ((place_policy == 2) ? "systolic" :
+		       (place_policy ? "LightProcess9" : "LightProcess7")), place_ratio);
+	if (rank == 0 && place_policy == 3)
+		printf("(0) placement by phases: window %ld nodes, average %ld %%, up %ld %%, down %ld %%, probe %ld windows, final below %ld %% of the peak, keep %s\n",
+		       phase_window, phase_ema, phase_up, phase_down, phase_probe, phase_final, phase_keep_source ? "near a source" : "here");
+	if (rank == 0 && place_policy == 2)
+		printf("(0) systolic placement: keep %ld nodes near a source, then spread %ld to the least loaded rank\n",
+		       systole_keep, systole_spread);
+}
+
+void
+PlacementStats(void) {
+	int h;
+
+	if (place_policy == 2)
+		printf("(%d) systolic placement :  %ld nodes moved in %ld spread phases\n", rank, systole_moved, systole_bursts);
+	if (place_policy == 3) {
+		printf("(%d) placement by phases:", rank);
+		for (h = 0; h < PH_N; h++)
+			printf(" %s %ld nodes %ld windows,", phase_name[h], phase_nodes[h], phase_windows[h]);
+		printf(" %ld changes, final from node %ld, last phase %s\n", phase_changes, phase_final_at, phase_name[phase]);
+	}
+}
+
+static void
+phase_set(int p) {
+	if (p != phase)
+		phase_changes++;
+	if ((p == PH_FINAL) && (phase != PH_FINAL))
+		phase_final_at = phase_clock;
+	phase = p;
+}
+
+/* every phase_window nodes: the moving average of the pending actions and the change of phase */
+static void
+phase_sample(void) {
+	double g;
+
+	phase_avg += (CurrentProcessLoad() - phase_avg) * (double)phase_ema / 100.0;
+	if (phase_avg > phase_avg_max)
+		phase_avg_max = phase_avg;
+	g = 100.0 * (phase_avg - phase_avg_prev) / (phase_avg_prev + PHASE_FLOOR);
+	phase_windows[phase]++;
+	switch (phase) {
+	case PH_EXPAND:
+		if (g <= phase_up)
+			phase_set(PH_KEEP);
+		break;
+	case PH_KEEP:
+		if (g > phase_up)
+			phase_set(PH_EXPAND);
+		else if (g < -phase_down) {
+			phase_set(PH_PROBE);
+			phase_probe_left = phase_probe;
+			phase_probe_base = phase_avg;
+		}
+		break;
+	case PH_PROBE:
+		if (--phase_probe_left <= 0)
+			phase_set(((phase_avg > phase_probe_base) || (phase_avg * 100.0 >= phase_avg_max * (double)phase_final))
+			          ? PH_KEEP : PH_FINAL);
+		break;
+	default:
+		break;
+	}
+	phase_avg_prev = phase_avg;
+	if (phase_trace && ((phase_clock / phase_window) % phase_trace == 0)) {
+		static long last_c = 0;
+		static double last_t = 0.0;
+		double t = MPI_Wtime();
+		printf("(%d) PHASETRACE node %ld load %d avg %.1f peak %.1f growth %.1f phase %s pending %d nodes %d comp %ld dt %.4f held %ld\n",
+		       rank, phase_clock, CurrentProcessLoad(), phase_avg, phase_avg_max, g, phase_name[phase], pending_actions,
+		       graph_nodes, edge_compositions - last_c, t - last_t, hold_used);
+		last_c = edge_compositions;
+		last_t = t;
+	}
+}
+
+static int near_a_source(edge *XI, edge *XJ);
+
+static int
+LightProcessPhases(edge *XI, edge *XJ) {
+	int p;
+
+	if ((++phase_clock % phase_window) == 0)
+		phase_sample();
+	p = phase;
+	phase_nodes[p]++;
+	if ((p == PH_EXPAND) || (p == PH_PROBE)) {
+		phase_rr = (phase_rr + 1) % size;
+		return phase_rr;
+	}
+	return phase_keep_source ? near_a_source(XI, XJ) : rank;
+}
+
+static int
+near_a_source(edge *XI, edge *XJ) {
+	int c;
+
+	if ((XI->rankpuit == rank) || (XJ->rankpuit == rank))
+		return rank;
+	c = (edge_compositions & 1) ? XI->rankpuit : XJ->rankpuit;
+	return ((c >= 0) && (c < size)) ? c : rank;
+}
+
+static int
+LightProcessSystolic(edge *XI, edge *XJ) {
+	long t = systole_clock++ % (systole_keep + systole_spread);
+	int h, k, local_load;
+
+	if (t < systole_keep)
+		return systole_here ? rank : near_a_source(XI, XJ);
+	if (t == systole_keep) { /* start of a spread phase: choose its rank */
+		local_load = CurrentProcessLoad();
+		systole_target = -1; /* a rank not heard from yet counts as idle (load 0), as in LightProcess9 */
+		for (k = 1; k < size; k++) {
+			h = (rank + systole_bursts + k) % size; /* rotating start: ties go round */
+			if ((systole_target < 0) || (TempProcess[h] < TempProcess[systole_target]))
+				systole_target = h;
+		}
+		if ((systole_target >= 0) && !((local_load > DRAIN_LOAD_MARGIN) &&
+		    ((long)TempProcess[systole_target] * 100 < (long)local_load * place_ratio)))
+			systole_target = -1;
+		if (systole_target >= 0)
+			systole_bursts++;
+	}
+	if (systole_target < 0)
+		return systole_here ? rank : near_a_source(XI, XJ);
+	systole_moved++;
+	return systole_target;
 }
 
 int
@@ -302,6 +498,10 @@ LightProcess9(int dest, edge *XI, edge *XJ) {
 
 	if (place_policy == 0)
 		return LightProcess7(dest);
+	if (place_policy == 2)
+		return LightProcessSystolic(XI, XJ);
+	if (place_policy == 3)
+		return LightProcessPhases(XI, XJ);
 
 	min++;
 	candidate = min % size;

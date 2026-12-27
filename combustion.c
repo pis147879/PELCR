@@ -1867,6 +1867,7 @@ PrintResult() {
 		PrintMessageStats();
 		PrintBookTableStats();
 		printf("(%d) EOT                 :  %ld alone, %ld with an edge (EOTADD)\n", rank, eot_alone, eot_with_edge);
+		PlacementStats();
 		if (HoldOn())
 			printf("(%d) PELCR_HOLD          :  %ld edges kept, %ld EOT joined to a kept edge, %ld sends when idle\n",
 			       rank, hold_kept, hold_merged, hold_idle);
