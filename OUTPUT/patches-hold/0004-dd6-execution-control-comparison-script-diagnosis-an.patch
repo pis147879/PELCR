@@ -1,0 +1,472 @@
+From 917c58956bbd0a54226233ce129c64d6ca4116db Mon Sep 17 00:00:00 2001
+From: Marco Pedicini <marco@iac.cnr.it>
+Date: Sun, 27 Dec 2026 09:18:54 +0100
+Subject: [PATCH] dd6 execution control: comparison script, diagnosis and
+ PELCR_HOLD in MEMORY/ROADMAP
+
+- scripts/prova-hold.sh: repeated runs of one term, local (make bench,
+  PELCR_COLD_SINK=count) and fsink (fresh backend per run,
+  PELCR_FRONTEND_SINK=count), for configurations that change one variable
+  ("label|VAR=value"); default dd6 at NP=256, default vs PELCR_HOLD=1, 3 runs.
+  A gate (dd6 fsink with hold: 226 families, no hot node left, no protocol
+  fault, term time within GATE_MAX=88 s) runs first.  Every command is
+  printed; one CSV row per run with ordinary/ADDREV compositions, fires,
+  one-optimizations, failed, cold edges, ADDREV sent/forwarded/missed/too
+  long, EOT alone/with an edge, computation time with the same boundaries,
+  launcher wall, peak memory; summary with median, min, max and spread.
+- MEMORY: verified checks on the 2026-12-26 iulia runs (fsink complete, the
+  failed compositions identical in the three runs; different time
+  boundaries; backend ignoring PELCR_PLACE*/PELCR_AGG_*), the rev_missed
+  diagnosis, one-variable experiments, PELCR_HOLD results and limits.  The
+  earlier statement that the cause of the spread was not isolated is
+  replaced by what is verified and what is still a hypothesis.
+- ROADMAP: the dd6 items updated, and the tests to run with PELCR_HOLD (T1-T9:
+  deterministic regression at one rank, gate, dd6 comparison at NP=256, one
+  variable options on the backend, scaling, local vs fsink time, correctness,
+  full battery), with the expected values and criteria in MEMORY.
+---
+ agents/MEMORY.md      | 101 ++++++++++++++++++--
+ agents/ROADMAP.md     |  60 +++++++++---
+ scripts/prova-hold.sh | 215 ++++++++++++++++++++++++++++++++++++++++++
+ 3 files changed, 357 insertions(+), 19 deletions(-)
+ create mode 100755 scripts/prova-hold.sh
+
+diff --git a/agents/MEMORY.md b/agents/MEMORY.md
+index b50d32e..bb097ef 100644
+--- a/agents/MEMORY.md
++++ b/agents/MEMORY.md
+@@ -1,6 +1,6 @@
+ # Memoria di progetto: PELCR
+ 
+-_Ultimo aggiornamento: 2026-12-20_
++_Ultimo aggiornamento: 2026-12-27_
+ 
+ ## Stato al 2026-12-14 (leggere per primo)
+ 
+@@ -68,6 +68,8 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
+   (`SERVE_COUNTERS`, indici 8-19 per il sink). Il frontend con il sink fa anche `cold_sink=count` e somma i
+   conteggi dei rank in `ColdSinkAdd`. Prova: `scripts/prova-fsink.sh` (variabili FILES, NPS, REVS, MODES,
+   TERM_NPS, REPEAT, RB_FILES); un backend fermato non deve lasciare rank vivi (lo script lo controlla).
++  Dal 2026-12-27 i contatori del backend sono 26: 20-23 ADDREV del termine (inviati, inoltrati, mancati, troppo
++  lunghi, `RevTermCounters` in `rev.c`), 24-25 EOT soli e con un arco; il frontend li stampa in `ADDREV of the term`.
+ - 20d88bc: corretto il difetto di `funNarg`/`funType` non inizializzati (funzioni predefinite).
+ 
+ ### Decisione: contatori separati delle composizioni (2026-12-19)
+@@ -441,16 +443,103 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
+ - I circa 24,6M archi scartati appartengono a un precedente run fsink, non sono una costante del sink.
+   Non confrontarli come se fossero archi mancanti nello stesso run local: qui anche gli archi freddi fsink
+   variano da circa 20M a 90M. Questi numeri non dimostrano una diversa definizione di `edge_compositions`.
+-- La dispersione dei contatori e' osservata; la sua causa non e' ancora isolata. Con `MINPRIORITY=1`
+-  la coda e' FIFO, ma l'ordine di ricezione MPI e il placement possono influenzare orientamenti e ADDREV.
+-  Prima di attribuire il divario a questo meccanismo, escludere errori di raccolta/reset dei contatori,
+-  lavoro di altri termini e terminazione prematura. Le 226 famiglie sono un controllo necessario, non
+-  una prova completa di correttezza: servono anche invarianti di protocollo e read-back su termini piccoli.
++- La dispersione dei contatori e' osservata. Le verifiche del 2026-12-27 (sotto) escludono sottoconteggio,
++  lavoro di altri termini e terminazione prematura nei run fsink, e trovano un meccanismo verificato che
++  rende ADDREV dipendente dall'ordine di arrivo (l'EOT che arriva da solo). Che sia questo a produrre la
++  dispersione di iulia a 256 rank resta da misurare con i nuovi contatori. Le 226 famiglie sono un controllo
++  necessario, non una prova completa di correttezza: servono anche invarianti di protocollo e read-back.
+ - Obiettivo: ridurre lavoro, dispersione e caso peggiore con esperimenti su una sola variabile alla volta.
+   Determinismo non implica minimo lavoro; non introdurre un tie-break che violi l'ordine causale fra
+   ADDREV, archi ed EOT, e non promettere il minimo globale. Confrontare prima le opzioni esistenti e
+   validare una politica sperimentale disattivata per default prima di modificare quella di produzione.
+ 
++### Controllo dell'esecuzione su dd6: verifiche, diagnosi, `PELCR_HOLD` (2026-12-27)
++
++Log dei run di iulia copiati sul Mac in `OUTPUT/iulia-logs/dd6-local-fsink-controlled-20261226-112500/`.
++Resoconto completo nel progetto claude.ai: `claude/PELCR-controllo-esecuzione.md`.
++
++Verifiche (fatti):
++- Binario e sorgenti: HEAD 59b16cf, nessun sorgente modificato, binario (01:04) più recente dei sorgenti
++  (00:33). I run vengono da `prova-fsink.sh` con `TERM_NPS="2 4"` e `RB_FILES` impostati: dopo dd6 sono girati
++  anche i test accessori. Limite 120 s per run.
++- fsink, tre run: backend nuovo per ognuno, 0 nodi caldi rimasti, debiti in pareggio, e **8.399.051
++  composizioni fallite e lo stesso saldo di debiti spostati dall'uno (−1.399.682) in tutti e tre**, mentre il lavoro varia di 3,6
++  volte. Il termine è completo; i contatori sono azzerati per termine in `serve_counters`. Scomposizione
++  (run 1/2/3): ADDREV 8,29 / 26,9 / 42,3 M, fires 48,2 / 210,9 / 225,0 M, one-opt 18,8 / 37,5 / 41,3 M.
++- local (somme dei rank): composizioni 556,8 / 326,3 / 403,2 M, ADDREV 55,3 / 37,9 / 43,4 M, EOT soli / con
++  un arco 177,7 / 577,8, 86,1 / 329,3, 118,0 / 408,2 M. Gli archi freddi sono distribuiti in modo uniforme
++  fra i rank (dd5 a 16 rank nel cloud): l'ipotesi di una concentrazione sul rank 0 è scartata.
++- Confini dei tempi diversi: `make bench` misura il wall di mpirun (avvio, read-back, statistiche di 256
++  rank), `elapsed time` del local sono secondi interi di `time()`, fsink è il tempo del termine nel frontend.
++  Anche dentro il programma il local resta lento: massimo per rank 96 / 84 / 87 s, circa quattro volte più
++  lento per composizione (run 2: 3,9 M/s contro 15,7 M/s del fsink). Traffico del run 2: 318,5 M record e
++  42,5 GB fra rank, circa un messaggio per composizione. Causa non isolata; ipotesi: il protocollo di
++  terminazione del local (avvisi di 2+2·NP interi al rank 0, controllo O(NP²) in `AllChannelsDrainedAtRankZero`).
++  Ora il local stampa `computation time` (MPI_Wtime) con gli stessi confini del termine nel frontend.
++- **Difetto:** `ServeLoop` non chiamava `AggregationSetup`/`PlacementSetup`: il backend ignorava `PELCR_PLACE`,
++  `PELCR_PLACE_RATIO` e `PELCR_AGG_*`. I default coincidevano (`maxTick` è TICK anche da `OpenFileInitStruct`):
++  i run con i valori di default non cambiano; i run che impostavano queste variabili su un backend non le
++  provavano. Corretto con `CombustionSetup()`.
++
++Diagnosi (a 1 rank il lavoro è deterministico):
++- ADDREV contrae un unario B solo se arriva come EOTADD_TAG ed è l'unico arco del suo lato (`RevFilterAdd`).
++  `Discharge` unisce l'EOT a un arco solo nella combustione che scarica XI, e solo se quella manda un residuo
++  allo stesso seminodo; altrimenti l'EOT viaggia da solo (anche da `DischargeSide`). Contatore nuovo
++  `rev_missed` (`RevNoteEot` in `rev.c`): unari che sarebbero stati contraibili ma il cui EOT è arrivato dopo.
++- ADDREV inviati / mancati: dd3 348 / 294; dd4 11.797 / 42.464 (EOT soli 84.991, con un arco 219.095); dd5
++  1,50 M / **8,22 M** (EOT 16,4 M / 36,8 M). La maggior parte degli unari perde ADDREV per l'EOT che arriva da
++  solo, e con più rank quanti dipende dall'ordine in cui la sorgente riceve i suoi archi.
++
++Esperimenti a una variabile (cloud, dd4 NP=4 local, 6 run; mediana [min..max], cv; famiglie sempre 72):
++default 193.318 [158.942..205.493] 8,4%; `PELCR_ONEPREF=2` 171.030, 9,8%; `PELCR_PLACE=0` 183.992, 10,7%;
++`PELCR_PLACE_RATIO=10` 175.627, 12,3%; `PELCR_REV_CAP=4` 184.918, 13,8%; `PELCR_MIRROR=0` 209.751, 12,1%;
++`PELCR_AGG_FLUSH=0` 175.600, 8,5%; fsink default 190.687, 16,6%; fsink `PELCR_PLACE=0` 210.372, 9,2%.
++Le opzioni esistenti spostano la mediana al più del 12% circa e non riducono la dispersione.
++**`PELCR_HOLD=1`: 53.214 [53.104..53.261], cv 0,1%; fsink 52.956, 0,9%.**
++
++`PELCR_HOLD=1` (`distribution.c`, spenta per default):
++- `PushMessage` trattiene l'ultimo ADD_TAG verso ogni seminodo caldo del backend (nodo bersaglio e lato). Il
++  successivo ADD verso lo stesso seminodo lo spedisce e prende il suo posto; un EOT_TAG verso quel seminodo
++  viaggia con l'arco trattenuto (EOTADD_TAG); ogni altro messaggio verso quel seminodo lo fa partire prima di
++  sé. L'ordine dei messaggi verso ogni seminodo resta quello di prima; ADDREV, archi ed EOT non si scambiano;
++  i messaggi verso il frontend o verso nodi freddi non sono mai trattenuti. Un processo senza altro da fare
++  spedisce tutto (`HoldFlush` in `ComputeResult` e `ServeLoop`); il local conta gli archi trattenuti come lavoro
++  pendente (`OutgoingPendingCount`).
++- Senza ADDREV (`PELCR_REV=0`) non cambia nulla: dd4 a 1 rank 3.856.550 composizioni con e senza.
++- Composizioni a 1 rank, default → hold: dd3 4.982 → 3.539; dd4 232.622 → 52.987; dd5 36.031.372 →
++  **1.068.759** (archi freddi 14,25 M → 262.260, 1,0 s); dd6 **24.478.141** in 9,1 s su un core, 226 famiglie
++  (prima, con le catene, a 1 rank non finiva in 4 ore). dd5 a 2-8 rank 1,071-1,088 M, dd6 a 2-4 rank
++  24,59-24,91 M, local e fsink.
++- Stress dd2succ ×10 con `PELCR_REV=1`: default 4.543 [3.941..4.905] composizioni a NP 4 e 4.784 [4.586..5.061]
++  a NP 8; hold 3.921 [3.921..3.922] e 3.922.
++- Lo stesso giorno `canon_word` (`symbolic.c`) fonde due parti canoniche elemento per elemento senza scrivere le
++  catene per intero (`canon_merge`): prima il bubble sort di `canon_word_flat` prendeva oltre il 90% del tempo
++  con i pesi lunghi. Risultati identici (dd3-dd6); dd6 a 1 rank con hold da circa 50 s a 9,1 s.
++- Correttezza nel cloud con `PELCR_HOLD=1` (binario finale): `scripts/test_classes.sh` con le classi A, B e C a NP 1, 2, 4 e `PELCR_REV` 0 e 1, più lo stress
++  dd2succ ×10 a NP 4 e 8: 45 test, 0 FAIL, sia con hold sia senza. Verdetti, famiglie, forme normali (hash) e
++  costanti sono identici fra le due batterie. Unica differenza: i nodi caldi rimasti dopo ki e k2i (spazzatura
++  di K, forma normale identica) arrivano a 5 invece di 3; variano da run a run anche senza hold e con `PELCR_REV=0`.
++- Limiti: hold non è deterministico (dispersione 0,1-0,9%, non zero; il flush quando un processo è inattivo
++  dipende dai tempi) e non è il minimo globale; la tabella degli archi trattenuti occupa memoria (al più un
++  arco per seminodo verso cui un processo ha spedito). Non ancora misurato su iulia a 256 rank.
++
++Test da fare con `PELCR_HOLD` (comandi in ROADMAP, T1-T9): valori attesi e criteri.
++- T1 a 1 rank, `PELCR_REV=1`, deterministico (cloud): default dd5 36.031.372 composizioni; hold dd5 1.068.759
++  (262.260 archi freddi), dd6 24.478.141 (6.317.562 archi freddi, 226 famiglie, circa 9 s); con `PELCR_REV=0` dd4
++  3.856.550 composizioni e 1.584.302 archi freddi con e senza hold. Valori diversi su iulia vogliono dire build o
++  opzioni diverse (MAXLETTERS, `PELCR_RUNS`, cap): da capire prima di andare avanti.
++- T2 gate: dd6 fsink NP=256 con hold ok, 226 famiglie, 0 nodi caldi, nessun errore di protocollo, entro 88 s.
++- T3 dd6 NP=256: famiglie 226 in ogni run; nel fsink composizioni fallite uguali fra i run della stessa
++  configurazione (con il default erano 8.399.051 in tutti e tre); da registrare mediana, minimo, massimo e
++  dispersione, memoria di picco (la tabella di hold) e `rev_missed`, che con hold deve restare vicino a 0
++  (nel cloud 0). Riferimento default del 26-12: local 326-557 M, fsink 75-275 M.
++- T4 opzioni a una variabile: nel cloud spostano la mediana al più del 12% circa senza ridurre la dispersione;
++  su iulia vanno rifatte perché prima il backend non le leggeva.
++- T6: con hold il lavoro di local e fsink è quasi uguale, quindi il confronto dei `computation time` isola il costo
++  del local (protocollo di terminazione, traffico) dal lavoro.
++- T7-T8 correttezza: come nel cloud (45 test, 0 FAIL, risultati identici con e senza hold); l'unica differenza
++  ammessa sono i nodi caldi rimasti dopo ki e k2i (spazzatura di K), che variano anche senza hold.
++
+ ## Read-back
+ 
+ - Fino al 2026-10-29 in PELCR (C) il read-back non era implementato: `read_back.c` stampava solo l'indirizzo
+diff --git a/agents/ROADMAP.md b/agents/ROADMAP.md
+index d0b6505..13c742a 100644
+--- a/agents/ROADMAP.md
++++ b/agents/ROADMAP.md
+@@ -1,8 +1,8 @@
+ # Roadmap
+ 
+-_Ultimo aggiornamento: 2026-12-24. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
++_Ultimo aggiornamento: 2026-12-27. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
+ visore in `agents/visore/`, il frontend Lean, dal 21 dicembre le catene di unari nei sorgenti, dal 24 il frontend
+-sink).
++sink, dal 27 `PELCR_HOLD` sperimentale).
+ I resoconti con tutti i numeri sono nei documenti del progetto claude.ai "PELCR" (`claude/PELCR-*.md`,
+ elenco in `MEMORY.md`); qui stato e passi aperti._
+ 
+@@ -24,7 +24,8 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
+ - [ ] Più rank: lavoro e grafo finale cambiano con NP e da una run all'altra (dd4 a 2 rank fra 173.000 e 482.000
+       composizioni): uno speedup va riportato con le composizioni
+ - [ ] A un rank PELCR_REV=1 fa circa tre volte le composizioni di 2–8 rank (dd4: 934.344 contro 300.000–370.000,
+-      anche in 0882246): capire da dove viene la differenza
++      anche in 0882246): capire da dove viene la differenza. 2026-12-27: in gran parte dagli unari il cui EOT
++      arriva da solo, dopo l'arco (`rev_missed`); con `PELCR_HOLD=1` dd4 a 1 rank 52.987, a 2-4 rank 52,7-55,0 k
+ - [ ] Con ADDREV il lavoro di dd5 e dd6 su più rank cambia fino a un fattore 2: dd5 ha un pavimento netto a
+       44,9 M composizioni (raggiunto spesso, mai superato in basso) e arriva a circa 90 M (spesso 88,8–90,9),
+       con valori intermedi; dd6 12,0·10⁹ (755,3 s a 256 thread, 2026-12-20 05:28) o 24–25,5·10⁹, stesse
+@@ -511,16 +512,49 @@ i tempi non si confrontano fra NP, le composizioni al secondo sì (cap 8: 5,5 vo
+       misurano messaggi eliminati, non composizioni sul grafo freddo; ADDREV ha un contatore separato.
+ - [x] Raccolte tre coppie local/fsink su iulia (2026-12-27): local 326--557M composizioni, fsink 75--275M,
+       famiglie sempre 226. Dati e percorsi in MEMORY; osservata dispersione, non ancora dimostrata la causa.
+-- [ ] Verificare su dd6 binario/opzioni, raccolta/reset e confini dei contatori, assenza di lavoro di altri
+-      termini e completezza della terminazione; normalizzare i tempi end-to-end prima del confronto.
+-      Le 226 famiglie non bastano a provare la correttezza: controllare protocollo e read-back sui casi piccoli.
+-- [ ] Isolare l'effetto di ordine MPI, orientamento e ADDREV con una variabile alla volta, partendo dalle
+-      opzioni esistenti (placement, orientamento, preferenza dell'uno, cap, batching). Usare backend nuovi,
+-      run senza carichi concorrenti e piu' ripetizioni; per prova-fsink isolato impostare `TERM_NPS= RB_FILES=`.
+-- [ ] Sperimentare una politica di controllo disattivata per default, preservando l'ordine causale fra ADDREV,
+-      archi ed EOT. Valutare mediana, dispersione, caso peggiore, memoria e contatori separati: determinismo
+-      non garantisce il minimo globale. Gate dd6 backend NP=256 con tempo confrontabile con ~88 s prima
+-      della batteria completa; FFI incluse GMP sempre NP=1.
++- [x] Verificati su dd6 binario/opzioni, raccolta/reset, confini e terminazione (2026-12-27, MEMORY): fsink completo
++      (composizioni fallite 8.399.051 e saldo dell'uno identici nei tre run, 0 nodi caldi, debiti in pareggio);
++      confini dei tempi diversi fra local e fsink, ora `computation time` con gli stessi confini. Difetto: il
++      backend ignorava `PELCR_PLACE*` e `PELCR_AGG_*` (corretto, default invariati).
++- [x] Diagnosi a 1 rank: la maggior parte degli unari perde ADDREV perché il loro EOT arriva da solo, dopo
++      (`rev_missed`; dd5 8,22 M mancati contro 1,50 M inviati).
++- [x] Esperimenti a una variabile con le opzioni esistenti nel cloud (dd4 NP=4, 6 run): mediane entro il 12% circa,
++      dispersione 8-17% per tutte; nessuna la riduce.
++- [x] Politica sperimentale `PELCR_HOLD=1` (spenta per default): l'ultimo arco verso ogni seminodo aspetta il suo EOT,
++      ordine per seminodo invariato. Nel cloud: dd4 NP=4 53,2 k composizioni (cv 0,1%) contro 193 k (cv 8,4%);
++      dd5 a 1 rank 1,07 M contro 36,0 M; dd6 a 1 rank 24,5 M in 9,1 s, 226 famiglie. Più `canon_merge`
++      (`symbolic.c`, stessi risultati, niente bubble sort sui pesi lunghi).
++- Test da fare con `PELCR_HOLD` (2026-12-27), in quest'ordine. Prima `git am OUTPUT/patches-hold/*.patch` sul Mac e
++  push; su iulia `git pull --ff-only` e solo il pane `dd6:0.0`, verificato libero, senza altri PELCR in esecuzione
++  (`pgrep -u $USER -fa combustion`) né carichi concorrenti (`uptime`). `scripts/prova-hold.sh` stampa ogni comando
++  e scrive `results.csv` e `summary.txt` in `OUTPUT/prova-hold/<host>-<data>/`; una configurazione è
++  `"etichetta|VAR=valore,VAR=valore"` (senza spazi). Valori attesi e criteri in MEMORY.
++- [ ] T1, regressione deterministica a 1 rank (il lavoro a 1 rank non dipende dai tempi, i numeri devono essere
++      quelli del cloud): `FILE=dd5.plcr NP=1 REPS=1 MODES=local NOGATE=1 scripts/prova-hold.sh` (default e hold);
++      `FILE=dd6.plcr NP=1 REPS=1 MODES=local NOGATE=1 CONFIGS="hold|PELCR_HOLD=1" scripts/prova-hold.sh`;
++      `FILE=dd4.plcr NP=1 REPS=1 NOGATE=1 CONFIGS="rev0|PELCR_REV=0 rev0hold|PELCR_REV=0,PELCR_HOLD=1" scripts/prova-hold.sh`.
++- [ ] T2, gate: `scripts/prova-hold.sh` lo fa per primo (dd6 fsink NP=256 con hold: ok, 226 famiglie, 0 nodi caldi,
++      nessun errore di protocollo, tempo del termine entro 88 s). Se non passa, ci si ferma e si guarda il log.
++- [ ] T3, confronto dd6 NP=256 default/hold, local e fsink, backend nuovo per run: `scripts/prova-hold.sh` (REPS=3;
++      meglio `REPS=5` se c'è tempo). Mediana, minimo, massimo e dispersione di composizioni, ADDREV, mancati, archi
++      freddi, tempo di calcolo e memoria di picco.
++- [ ] T4, le opzioni a una variabile sul backend (prima del 2026-12-27 non le leggeva):
++      `CONFIGS="default| onepref2|PELCR_ONEPREF=2 place0|PELCR_PLACE=0 ratio10|PELCR_PLACE_RATIO=10 cap4|PELCR_REV_CAP=4
++      mirror0|PELCR_MIRROR=0 aggflush0|PELCR_AGG_FLUSH=0" MODES=fsink REPS=3 NOGATE=1 scripts/prova-hold.sh`.
++      Poi le stesse sopra hold (`hold|PELCR_HOLD=1 holdplace0|PELCR_HOLD=1,PELCR_PLACE=0 ...`): contano ancora?
++- [ ] T5, scala con hold: `NP=64 NOGATE=1 CONFIGS="hold|PELCR_HOLD=1" scripts/prova-hold.sh`, poi `NP=128`; con il lavoro
++      stabile il tempo di calcolo dà finalmente uno speedup confrontabile fra NP.
++- [ ] T6, tempo per composizione local contro fsink a lavoro quasi uguale (dati di T3 con hold): se il local resta
++      circa 4 volte più lento anche dentro il programma, misurare il protocollo di terminazione del local (avvisi al
++      rank 0, controllo O(NP²)) e il traffico prima di cambiare qualcosa.
++- [ ] T7, correttezza su iulia con e senza hold: `PELCR_HOLD=1 scripts/test_classes.sh` e `scripts/test_classes.sh`
++      (A, B, C a NP 1 2 4, REV 0 1, stress dd2succ a NP 4 e 8): verdetti, famiglie, forme normali e costanti identici
++      fra le due. Poi read-back a NP alto con hold: `PELCR_HOLD=1 CLASSES="A B" NPS="16 64" REVS=1 REPS=1 scripts/test_classes.sh`.
++- [ ] T8, batteria completa con hold, come quella del 2026-12-26 con `PELCR_HOLD=1` davanti
++      (`scripts/compare_pelcr_architecture.sh`: gate dd6 backend e local entro 110 s, FFI e GMP a NP=1).
++- [ ] T9 (facoltativo, Mac 16 core): `FILE=dd5.plcr NP=16 REPS=5 scripts/prova-hold.sh`.
++- [ ] Decisione (Marco): `PELCR_HOLD` diventa il default se T7 e T8 passano e in T3 mediana e caso peggiore di hold
++      stanno sotto il default senza crescita della memoria; altrimenti resta un'opzione.
+ - [ ] Curva di speedup della versione attuale su godel:
+       `PELCR_REV=1 PELCR_COLD_SINK=count make bench TESTFILE=dd5.plcr NPS="1 2 4 8 16 32 64" OUTDIR=OUTPUT/bench-rev1`
+       e lo stesso con `PELCR_REV=0` e `OUTDIR=OUTPUT/bench-rev0`
+diff --git a/scripts/prova-hold.sh b/scripts/prova-hold.sh
+new file mode 100755
+index 0000000..47efedd
+--- /dev/null
++++ b/scripts/prova-hold.sh
+@@ -0,0 +1,215 @@
++#!/bin/bash
++# The control of the execution with ADDREV (2026-12-27): repeated runs of one term in the two ways,
++# local (a plain MPI job, PELCR_COLD_SINK=count, make bench) and fsink (a fresh backend for every run,
++# PELCR_FRONTEND_SINK=count, make serve and make run), for each configuration of CONFIGS, with every
++# counter of the run: ordinary and ADDREV compositions, fires, one-optimizations, failed compositions,
++# cold edges, ADDREV sent / forwarded / missed (unary edges known only by a later EOT, rev.c), EOT alone
++# or with an edge, the computation time with the same boundaries in the two ways (from the start of the
++# distributed computation to the end of the term: "computation time" of a plain run, "elapsed time" of
++# a frontend), the wall time of the launcher, the peak memory of the PELCR processes.
++#
++# A configuration is "label|VAR=value,VAR=value" (no spaces): the variables go to the processes of the run (the
++# ranks and the frontend).  One variable at a time against "default|".  PELCR_HOLD=1 is the policy that
++# keeps the last edge toward each seminode until its EOT (distribution.c), off by default.
++#
++# Gate: before the repetitions, one run of GATE_CONFIG in fsink at NP; the battery goes on only if it
++# completes with GATE_FAMILIES families, no hot node left, no fault of the protocol, and a computation
++# time of at most GATE_MAX seconds.
++#
++# Usage, from the root of the repository (iulia: Makefile.iulia gives the MPI options):
++#   scripts/prova-hold.sh                                        dd6, NP 256, default and PELCR_HOLD=1, 3 runs
++#   CONFIGS="default| onepref2|PELCR_ONEPREF=2 place0|PELCR_PLACE=0 ratio10|PELCR_PLACE_RATIO=10 \
++#            cap4|PELCR_REV_CAP=4 aggflush0|PELCR_AGG_FLUSH=0" REPS=5 scripts/prova-hold.sh
++#   FILE=dd5.plcr NP=16 REPS=5 scripts/prova-hold.sh
++# Variables (default): FILE (dd6.plcr)  NP (256)  REPS (3)  MODES ("local fsink")
++#   CONFIGS ("default| hold|PELCR_HOLD=1")  GATE_CONFIG (hold|PELCR_HOLD=1)  GATE_MAX (88)
++#   GATE_FAMILIES (226 for dd6.plcr)  NOGATE (0)  LIMIT (600 s for a run)  PORT (7470)
++#   OUT (OUTPUT/prova-hold/<host>-<date>)  NOBUILD (0)  MPIRUNFLAGS: passed on if set.
++# Output: $OUT/results.csv (one row per run), $OUT/summary.txt (median, min, max, spread for each
++# configuration and way), the logs under $OUT.  Every command is printed before it runs.
++
++set -u
++cd "$(dirname "$0")/.." || exit 2
++
++FILE=${FILE:-dd6.plcr}
++NP=${NP:-256}
++REPS=${REPS:-3}
++MODES=${MODES:-local fsink}
++CONFIGS=${CONFIGS:-default| hold|PELCR_HOLD=1}
++GATE_CONFIG=${GATE_CONFIG:-hold|PELCR_HOLD=1}
++GATE_MAX=${GATE_MAX:-88}
++case "$FILE" in dd6.plcr) GATE_FAMILIES=${GATE_FAMILIES:-226};; dd5.plcr) GATE_FAMILIES=${GATE_FAMILIES:-134};; *) GATE_FAMILIES=${GATE_FAMILIES:-};; esac
++LIMIT=${LIMIT:-600}
++PORT=${PORT:-7470}
++HOST=$(hostname -s 2>/dev/null || hostname)
++OUT=${OUT:-OUTPUT/prova-hold/$HOST-$(date +%Y%m%d-%H%M%S)}
++ME=$(id -un)
++MF=()
++[ -n "${MPIRUNFLAGS:-}" ] && MF=("MPIRUNFLAGS=$MPIRUNFLAGS")
++mkdir -p "$OUT"
++CSV=$OUT/results.csv
++echo "config,mode,file,np,rep,status,families,compositions,addrev,fires,one_opt,failed,cold_edges,rev_sent,rev_fwd,rev_missed,rev_toolong,eot_alone,eot_with,comp_time_s,wall_s,peak_gb,hot_left,env,log" > "$CSV"
++dirty=$(git status --porcelain -- '*.c' 'h/*.h' parser.y les.fl 'Makefile*' 2>/dev/null | awk '{printf " %s", $2}')
++{
++	echo "$HOST, $(date '+%Y-%m-%d %H:%M'), HEAD $(git rev-parse --short HEAD 2>/dev/null)${dirty:+, sources changed:$dirty}"
++	echo "FILE=$FILE NP=$NP REPS=$REPS MODES=$MODES"
++	echo "CONFIGS=$CONFIGS"
++	echo "GATE_CONFIG=$GATE_CONFIG GATE_MAX=$GATE_MAX GATE_FAMILIES=$GATE_FAMILIES LIMIT=$LIMIT MPIRUNFLAGS=${MPIRUNFLAGS:-(Makefile)}"
++	echo "PELCR_ variables in the environment: $(env | grep '^PELCR_' | tr '\n' ' ')"
++} > "$OUT/info.txt"
++cat "$OUT/info.txt"
++
++cmd() { printf '[PELCR CMD]'; printf ' %q' "$@"; printf '\n'; }
++
++if [ "${NOBUILD:-0}" = 0 ]; then
++	cmd make --no-print-directory gcombustion
++	make --no-print-directory gcombustion > "$OUT/build.log" 2>&1 || { echo "build failed: $OUT/build.log"; exit 1; }
++fi
++
++kill_tree() {
++	local c
++	for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
++	kill -TERM "$1" 2>/dev/null
++}
++rss_kb() { ps -U "$ME" -o rss= -o comm= | awk '/combustion/ {s += $1} END {print s + 0}'; }
++
++SERVE_PID=
++start_backend() { # dir envs...
++	local d=$1 t=0
++	shift
++	cmd env PELCR_REV=1 "$@" make --no-print-directory serve NP="$NP" PORT="$PORT" ${MF[@]+"${MF[@]}"}
++	env PELCR_REV=1 "$@" make --no-print-directory serve NP="$NP" PORT="$PORT" ${MF[@]+"${MF[@]}"} > "$d/serve.log" 2>&1 &
++	SERVE_PID=$!
++	while ! grep -a -q 'waiting for frontends' "$d/serve.log"; do
++		if ! kill -0 "$SERVE_PID" 2>/dev/null || [ "$t" -ge 1500 ]; then echo "the backend did not start: $d/serve.log"; return 1; fi
++		sleep 0.2; t=$((t + 1))
++	done
++}
++stop_backend() {
++	[ -n "$SERVE_PID" ] || return 0
++	kill_tree "$SERVE_PID"; sleep 1; kill_tree "$SERVE_PID"; wait "$SERVE_PID" 2>/dev/null; SERVE_PID=
++	if pgrep -f -- "-serve $PORT" > /dev/null 2>&1; then
++		echo "   ranks of the backend still alive after its stop: killed" | tee -a "$OUT/leftover.txt"
++		pkill -f -- "-serve $PORT"; sleep 1; pkill -9 -f -- "-serve $PORT"
++	fi
++}
++trap 'stop_backend; exit 130' INT TERM
++
++n=$(basename "$FILE" .plcr)
++
++# one run: config mode rep -> a row of results.csv, and the row printed
++run_one() {
++	local cfg=$1 mode=$2 rep=$3 label envs d t0 t1 peak rss pid row st
++	label=${cfg%%|*}; envs=${cfg#*|}
++	d=$OUT/$label-$mode-r$rep; mkdir -p "$d"
++	# shellcheck disable=SC2086
++	set -- ${envs//,/ }
++	if [ "$mode" = local ]; then
++		cmd env PELCR_REV=1 PELCR_COLD_SINK=count "$@" make --no-print-directory bench TESTFILE="$FILE" NPS="$NP" LIMIT="$LIMIT" OUTDIR="$d" ${MF[@]+"${MF[@]}"}
++		env PELCR_REV=1 PELCR_COLD_SINK=count "$@" make --no-print-directory bench TESTFILE="$FILE" NPS="$NP" LIMIT="$LIMIT" OUTDIR="$d" \
++			${MF[@]+"${MF[@]}"} > "$d/bench.out" 2>&1
++		row=$(awk -v rec="$d/bench/$n.rec" -v txt="$d/bench-$n.txt" -v np="$NP" '
++			/ edge compositions +:/ { c += $NF } / ADDREV compositions +:/ { a += $NF } / fires +:/ { f += $NF }
++			/ trivial +:/ { split($0, x, ":"); split(x[2], y, " "); o += y[1] }
++			/ ADDREV +: .* sent/ { split($0, x, ":"); k = split(x[2], y, ","); for (i = 1; i <= k; i++) { split(y[i], z, " ");
++				if (y[i] ~ / sent/) rs += z[1]; if (y[i] ~ /forwarded/) rf += z[1]; if (y[i] ~ /not done/) rt += z[1]; if (y[i] ~ /missed/) rm += z[1] } }
++			/ EOT +: .* alone/ { split($0, x, ":"); split(x[2], y, " "); ea += y[1]; eb += y[3] }
++			/cold graph out of memory: [0-9]+ edges/ { for (i = 1; i <= NF; i++) if ($i == "edges,") ce += $(i - 1) }
++			/ computation time +:/ { split($0, x, ":"); split(x[2], y, " "); if (y[1] + 0 > ct) ct = y[1] + 0 }
++			END { getline r < rec; split(r, q, " "); st = (q[7] == "completed") ? "ok" : q[7]; if (q[8] != "") st = st "_" q[8]
++			      pk = "-"; while ((getline line < txt) > 0) { split(line, w, " "); if (w[1] == np && w[2] != "status") pk = (w[2] == "completed") ? w[4] : w[5] }
++			      printf "%s,%s,%d,%d,%d,%d,-,%d,%d,%d,%d,%d,%d,%d,%.3f,%.1f,%s,-", st, q[6], c, a, f, o, ce, rs, rf, rm, rt, ea, eb, ct, q[3] - q[2], pk }' \
++			"$d/bench/$n-np$NP.log")
++		echo "$label,$mode,$FILE,$NP,$rep,$row,\"$envs\",$d/bench/$n-np$NP.log" >> "$CSV"
++	else
++		start_backend "$d" "$@" || { echo "$label,$mode,$FILE,$NP,$rep,nostart,,,,,,,,,,,,,,,,,,\"$envs\",$d/serve.log" >> "$CSV"; stop_backend; return; }
++		cmd env PELCR_REV=1 PELCR_FRONTEND_SINK=count "$@" make --no-print-directory run FILE="$FILE" BACKEND="localhost:$PORT" RUNDIR="$d"
++		t0=$(date +%s.%N); peak=0
++		env PELCR_REV=1 PELCR_FRONTEND_SINK=count "$@" make --no-print-directory run FILE="$FILE" BACKEND="localhost:$PORT" RUNDIR="$d" > "$d/run.out" 2>&1 &
++		pid=$!
++		while kill -0 "$pid" 2>/dev/null; do
++			rss=$(rss_kb); [ "$rss" -gt "$peak" ] && peak=$rss
++			if awk -v a="$t0" -v b="$(date +%s.%N)" -v l="$LIMIT" 'BEGIN { exit !(b - a > l) }'; then kill_tree "$pid"; echo timeout > "$d/timeout"; fi
++			sleep 1
++		done
++		wait "$pid" 2>/dev/null; t1=$(date +%s.%N)
++		row=$(awk -v wall="$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.1f", b - a }')" -v pk="$(awk -v p="$peak" 'BEGIN { printf "%.2f", p / 1048576 }')" '
++			/edge compositions +:/ { split($0, x, ":"); split(x[2], y, " "); c = y[1] }
++			/ADDREV compositions +:/ { split($0, x, ":"); split(x[2], y, " "); a = y[1] }
++			/ fires +:/ { split($0, x, ":"); split(x[2], y, " "); f = y[1] }
++			/ trivial +:/ { split($0, x, ":"); split(x[2], y, " "); o = y[1] }
++			/family reductions +:/ { split($0, x, ":"); split(x[2], y, " "); fam = y[1] }
++			/hot nodes left +:/ { split($0, x, ":"); split(x[2], y, " "); h = y[1]; seen = 1 }
++			/elapsed time +:/ { split($0, x, ":"); split(x[2], y, " "); e = y[1] }
++			/breakdown/ { for (i = 1; i <= NF; i++) if ($i == "failed") fl = $(i + 1) }
++			/ADDREV of the term/ { split($0, x, ":"); k = split(x[2], y, ","); for (i = 1; i <= k; i++) { split(y[i], z, " ");
++				if (y[i] ~ / sent/) rs = z[1]; if (y[i] ~ /forwarded/) rf = z[1]; if (y[i] ~ /missed/) rm = z[1]; if (y[i] ~ /too/) rt = z[1] }
++				if (match($0, /EOT [0-9]+ alone, [0-9]+ with/)) { split(substr($0, RSTART, RLENGTH), z, " "); ea = z[2]; eb = z[4] } }
++			/cold graph out of memory: [0-9]+ edges/ { for (i = 1; i <= NF; i++) if ($i == "edges,") ce = $(i - 1) }
++			END { st = (seen && h + 0 == 0) ? "ok" : (seen ? "hot-left" : "noend")
++			      printf "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s", st, fam, c, a, f, o, fl, ce, rs, rf, rm, rt, ea, eb, e, wall, pk, h }' "$d/$n.log")
++		[ -f "$d/timeout" ] && row="timeout-$row"
++		grep -a -q -E 'after the end of the term|still in the batch|ERROR|Segmentation' "$d/$n.log" "$d/serve.log" && row="FAULT-$row"
++		echo "$label,$mode,$FILE,$NP,$rep,$row,\"$envs\",$d/$n.log" >> "$CSV"
++		stop_backend
++	fi
++	tail -1 "$CSV" | awk -F, '{ printf "   %-10s %-5s r%-2s %-10s families %4s compositions %12s ADDREV %11s missed %10s cold %11s time %8s s wall %7s s peak %7s GB\n", $1, $2, $5, $6, $7, $8, $9, $16, $13, $20, $21, $22 }'
++}
++
++# ---- the gate
++if [ "${NOGATE:-0}" = 0 ] && [[ " $MODES " == *" fsink "* ]]; then
++	echo "-- gate: $GATE_CONFIG, fsink, $FILE at NP=$NP (families $GATE_FAMILIES, at most $GATE_MAX s)"
++	run_one "$GATE_CONFIG" fsink gate
++	g=$(tail -1 "$CSV")
++	gst=$(echo "$g" | cut -d, -f6); gfam=$(echo "$g" | cut -d, -f7); gt=$(echo "$g" | cut -d, -f20)
++	if [ "$gst" != ok ] || { [ -n "$GATE_FAMILIES" ] && [ "$gfam" != "$GATE_FAMILIES" ]; } || \
++	   ! awk -v t="$gt" -v m="$GATE_MAX" 'BEGIN { exit !(t != "" && t + 0 <= m) }'; then
++		echo "gate failed (status $gst, families $gfam, time $gt s): the repetitions are not started" | tee "$OUT/gate-failed.txt"
++		exit 3
++	fi
++	echo "   gate passed"
++fi
++
++# ---- the repetitions: the configurations one after the other, the ways alternated
++for rep in $(seq 1 "$REPS"); do
++	for cfg in $CONFIGS; do
++		for mode in $MODES; do
++			run_one "$cfg" "$mode" "$rep"
++		done
++	done
++done
++
++# ---- summary: median, min, max and spread of each configuration and way (the gate run is left out)
++{
++	echo "PELCR control of the execution: $(head -1 "$OUT/info.txt")"
++	sed -n '2,$p' "$OUT/info.txt"
++	echo
++	echo "time: computation time with the same boundaries (plain run: start to end of the distributed computation,"
++	echo "the slowest process; frontend: the term); wall: the launcher; spread: (max - min) / median."
++	printf '%-10s %-5s %4s %4s %6s %13s %13s %13s %7s %12s %10s %8s %8s %8s %8s\n' config way runs ok fam "comp median" "comp min" "comp max" spread "ADDREV med" "missed med" "time med" "time min" "time max" "peak GB"
++	for cfg in $CONFIGS; do
++		label=${cfg%%|*}
++		for mode in $MODES; do
++			awk -F, -v l="$label" -v m="$mode" '$1 == l && $2 == m && $5 != "gate"' "$CSV" > "$OUT/.sel"
++			[ -s "$OUT/.sel" ] || continue
++			runs=$(wc -l < "$OUT/.sel"); ok=$(awk -F, '$6 == "ok"' "$OUT/.sel" | wc -l)
++			fam=$(cut -d, -f7 "$OUT/.sel" | sort -u | tr '\n' '/' | sed 's#/$##')
++			med() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | awk '{ v[NR] = $1 } END { if (NR == 0) { print "-"; exit } printf "%.15g\n", (NR % 2) ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'; }
++			mn() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | head -1; }
++			mx() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | tail -1; }
++			cm=$(med 8); spread=$(awk -v a="$(mn 8)" -v b="$(mx 8)" -v c="$cm" 'BEGIN { if (c > 0) printf "%.1f%%", 100 * (b - a) / c; else print "-" }')
++			printf '%-10s %-5s %4s %4s %6s %13s %13s %13s %7s %12s %10s %8s %8s %8s %8s\n' "$label" "$mode" "$runs" "$ok" "$fam" \
++				"$cm" "$(mn 8)" "$(mx 8)" "$spread" "$(med 9)" "$(med 16)" "$(med 20)" "$(mn 20)" "$(mx 20)" "$(mx 22)"
++		done
++	done
++	rm -f "$OUT/.sel"
++	echo
++	echo "Checks: families the same in every run; fsink: no hot node left, no fault of the protocol; the failed"
++	echo "compositions of fsink (the products that are 0) the same in every run of a term."
++	awk -F, 'NR > 1 { f[$7]++; if ($6 != "ok") bad++ ; if ($2 == "fsink" && $12 != "") fl[$12]++ }
++		END { printf "  families:"; for (k in f) printf " %s (%d runs)", k, f[k]; printf "\n  runs not ok: %d\n", bad + 0
++		      printf "  failed compositions in fsink:"; for (k in fl) printf " %s (%d runs)", k, fl[k]; printf "\n" }' "$CSV"
++	[ -f "$OUT/leftover.txt" ] && echo "  ranks of a backend left alive after its stop: $(wc -l < "$OUT/leftover.txt")"
++} > "$OUT/summary.txt"
++cat "$OUT/summary.txt"
++echo "results: $OUT"
+-- 
+2.43.0
+

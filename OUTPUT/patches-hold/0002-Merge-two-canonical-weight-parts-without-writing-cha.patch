@@ -1,0 +1,163 @@
+From 69a37ce33514449e81f888b8a27df3503a91a27f Mon Sep 17 00:00:00 2001
+From: Marco Pedicini <marco@iac.cnr.it>
+Date: Sun, 27 Dec 2026 08:57:52 +0100
+Subject: [PATCH] Merge two canonical weight parts without writing chains out
+
+canon_word on a word with one descent (the concatenation of two canonical
+parts, the usual case in WeightConcat) now merges the two parts item by item
+(canon_merge): a letter, or a compressed chain (head, first exponent, count,
+step), passes whole or is split at the right point, and CompressWord follows.
+The previous path expanded the chains and bubble-sorted the letters
+(canon_word_flat), quadratic in the expanded length: with long weights
+(dd5/dd6 with more ADDREV) it took over 90% of the time.  Words with more than
+one descent keep the old path.
+
+Same results: identical counts on dd3, dd4, dd5 (default and PELCR_HOLD=1) and
+dd6; dd6 at NP=1 with PELCR_HOLD=1 (next commit) goes from about 50 s to 9 s.  The output
+buffer is 4n+8 items (worst case of a split chain).
+---
+ symbolic.c | 124 +++++++++++++++++++++++++++++++++++++++++++++++++++--
+ 1 file changed, 120 insertions(+), 4 deletions(-)
+
+diff --git a/symbolic.c b/symbolic.c
+index b4a47cb..27aade1 100644
+--- a/symbolic.c
++++ b/symbolic.c
+@@ -936,14 +936,130 @@ letter_lift(letter x) {
+ /* a word of letters {x, m} in canonical order: indices non-decreasing, by the commutation
+    y_n x_m = x_m y_{n+e(x)-1} (n > m) of positive letters */
+ static int canon_word_flat(letter *l, int n);
++
++/* The canonical order of b a, b and a each in canonical order (WeightConcat), in one pass and without
++   writing the chains out (2026-12-27; canon_word_flat, a bubble sort on the word written out, took
++   almost all the time once ADDREV with PELCR_HOLD made chains of thousands of letters).  The parts are
++   read as items: a letter, or a chain w(i,l) at e0, e0+s, ..., k copies (s = l - 1, its head and its
++   tail L_RUN).  The commutation y_n x_m = x_m y_{n+e(x)-1} (n > m) moves a letter x of a before the
++   letters y of b whose index, raised by what of a has passed already, is higher than its own, and each
++   such y goes up by e(x) - 1.  A chain x of a moves as one piece: its copies are e(x) - 1 apart, and y
++   goes up by just as much at each copy, so either every copy passes y or none does; it raises y by
++   k (e(x) - 1).  A chain y of b is passed by x from its first copy above the index of x: the copies up
++   to it stay before x, the others pass and go up.  CompressWord then joins the pieces of a chain. */
++typedef struct citem {
++	letter head;
++	wexp e0, k, s;
++} citem;
++
++static int
++canon_items(const letter *l, int n, citem *it) {
++	int i, m = 0;
++	for (i = 0; i < n; i++)
++		if ((LETTER_KIND(l[i]) == L_RUN) && (m > 0)) {
++			wexp s = RUN_STEP(l[i]);
++			it[m - 1].s = s;
++			it[m - 1].k = (LETTER_EXP(l[i]) - it[m - 1].e0) / s + 1;
++		} else {
++			it[m].head = l[i];
++			it[m].e0 = LETTER_EXP(l[i]);
++			it[m].k = 1;
++			it[m].s = 0;
++			m++;
++		}
++	return m;
++}
++
++static int
++canon_emit(letter *out, int o, letter head, wexp e0, wexp k, wexp s) {
++	wexp c;
++	WeightExpCheck(e0 + (k - 1) * s);
++	if (k >= RUN_MIN) {
++		out[o++] = LETTER_WITH_EXP(head, e0);
++		out[o++] = run_tail(head, e0 + (k - 1) * s);
++	} else
++		for (c = 0; c < k; c++)
++			out[o++] = LETTER_WITH_EXP(head, e0 + c * s);
++	return o;
++}
++
++static int
++canon_merge(letter *out, const letter *b, int nb, const letter *a, int na) {
++	static citem *ib = NULL, *ia = NULL;
++	static int cap = 0;
++	int mb, ma, i = 0, j = 0, o = 0;
++	wexp shift = 0;
++
++	if (nb + na > cap) {
++		cap = nb + na;
++		ib = (citem *)realloc(ib, (size_t)cap * sizeof(citem));
++		ia = (citem *)realloc(ia, (size_t)cap * sizeof(citem));
++		if ((ib == NULL) || (ia == NULL)) {
++			fprintf(stderr, "(%d) PELCR: no memory for a concatenation of %d letters\n", rank, nb + na);
++			exit(-1);
++		}
++	}
++	mb = canon_items(b, nb, ib);
++	ma = canon_items(a, na, ia);
++	while (i < mb) {
++		citem *y = &ib[i];
++		wexp y0 = y->e0 + shift, yl = y0 + (y->k - 1) * y->s;
++		if (j < ma) {
++			citem *x = &ia[j];
++			if ((y0 > x->e0) || (yl > x->e0)) {
++				if (y0 <= x->e0) { /* x passes the copies of y above its index only */
++					wexp p = (x->e0 - y0) / y->s + 1;
++					o = canon_emit(out, o, y->head, y0, p, y->s);
++					y->e0 += p * y->s;
++					y->k -= p;
++				}
++				o = canon_emit(out, o, x->head, x->e0, x->k, x->s);
++				shift += x->k * (letter_lift(x->head) - 1);
++				j++;
++				continue;
++			}
++		}
++		o = canon_emit(out, o, y->head, y0, y->k, y->s);
++		i++;
++	}
++	for (; j < ma; j++)
++		o = canon_emit(out, o, ia[j].head, ia[j].e0, ia[j].k, ia[j].s);
++	return o;
++}
++
+ static int
+ canon_word(letter *l, int n) {
+-	int i, sorted = 1, e;
++	int i, sorted = 1, e, cut = -1, twoparts = 1;
+ 	for (i = 0; i + 1 < n; i++)
+-		if (LETTER_EXP(l[i]) > LETTER_EXP(l[i + 1]))
++		if (LETTER_EXP(l[i]) > LETTER_EXP(l[i + 1])) {
++			if (sorted)
++				cut = i + 1;
++			else
++				twoparts = 0;
+ 			sorted = 0;
+-	if (sorted || !has_run(l, n))
+-		return CompressWord(l, sorted ? n : canon_word_flat(l, n));
++		}
++	if (sorted)
++		return CompressWord(l, n);
++	if (twoparts) {
++		/* two words in canonical order one after the other (WeightConcat): merged, chains whole */
++		static letter *wo = NULL;
++		static int co = 0;
++		if (4 * n + 8 > co) {
++			co = 4 * n + 8; /* at most two letters for each item and for each split (one per item of a) */
++			wo = (letter *)realloc(wo, (size_t)co * sizeof(letter));
++			if (wo == NULL) {
++				fprintf(stderr, "(%d) PELCR: no memory for a concatenation of %d letters\n", rank, n);
++				exit(-1);
++			}
++		}
++		e = CompressWord(wo, canon_merge(wo, l, cut, l + cut, n - cut));
++		if (e > 2 * MAXTOK)
++			tok_overflow();
++		memcpy(l, wo, (size_t)e * sizeof(letter));
++		return e;
++	}
++	if (!has_run(l, n))
++		return CompressWord(l, canon_word_flat(l, n));
+ 	e = expand_word(l, n, expanded, EXPANDED_ROOM);
+ 	canon_word_flat(expanded, e);
+ 	e = CompressWord(expanded, e);
+-- 
+2.43.0
+

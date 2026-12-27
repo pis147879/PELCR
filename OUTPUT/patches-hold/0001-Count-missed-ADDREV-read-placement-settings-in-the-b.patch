@@ -1,0 +1,225 @@
+From 28fbf96e932e39e2e5fdb79a3ebcac2531c82c69 Mon Sep 17 00:00:00 2001
+From: Marco Pedicini <marco@iac.cnr.it>
+Date: Sun, 27 Dec 2026 08:57:41 +0100
+Subject: [PATCH] Count missed ADDREV, read placement settings in the backend,
+ time the computation
+
+- rev.c: rev_missed counts the unary edges that an EOT_TAG reveals only after
+  they were combusted (one eligible edge on the side, its EOT alone): the
+  contraction that the arrival order did not allow.  RevTermCounters gives
+  sent/forwarded/missed/too long to the backend and zeroes them per term.
+- channel.c: ServeLoop now calls CombustionSetup (AggregationSetup, hence
+  PlacementSetup): before this the backend ignored PELCR_PLACE, PELCR_PLACE_RATIO
+  and PELCR_AGG_*.  The defaults were the same, so earlier runs with default
+  settings are unaffected; runs that set these variables on a backend were not
+  testing them.  The term counters grow to 26 (ADDREV and EOT of the term) and
+  the frontend prints them.
+- combustion.c: "computation time" (MPI_Wtime from the start of ComputeResult
+  to the end of the distributed computation), the same boundaries as the
+  elapsed time of a frontend term.
+
+No change in the semantics or in the order of messages.
+---
+ channel.c      | 15 ++++++++++++++-
+ combustion.c   | 15 +++++++++++++++
+ h/combustion.h |  1 +
+ h/rev.h        |  2 ++
+ rev.c          | 39 +++++++++++++++++++++++++++++++++++++--
+ 5 files changed, 69 insertions(+), 3 deletions(-)
+
+diff --git a/channel.c b/channel.c
+index 84bf661..7f1f9d2 100644
+--- a/channel.c
++++ b/channel.c
+@@ -856,6 +856,11 @@ serve_counters(long *c) {
+ 	c[17] = sink_created_other + sink_created_both / 2; /* cold nodes created (both edges sent from here) */
+ 	c[18] = sink_ch_records;
+ 	c[19] = sink_ch_blocks;
++	/* ADDREV and EOT of the term (rev.c, graph.c): how much of the contraction the order allowed */
++	RevTermCounters(&c[20]); /* c[20] sent, c[21] forwarded, c[22] missed, c[23] too long */
++	c[24] = eot_alone;
++	c[25] = eot_with_edge;
++	eot_alone = eot_with_edge = 0;
+ 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
+ 	addrev_compositions = failed_compositions = 0;
+ 	sink_edges = sink_eots = sink_other = sink_bytes = sink_records = sink_batches = 0;
+@@ -867,7 +872,7 @@ serve_counters(long *c) {
+ 	table_init(BookTable[size]);
+ }
+ 
+-#define SERVE_COUNTERS 20
++#define SERVE_COUNTERS 26
+ 
+ static void
+ serve_term_end(void) {
+@@ -890,6 +895,9 @@ serve_term_end(void) {
+ 	       rank, total[0], total[3], total[4], ch_dropped);
+ 	printf("(%d) term composition breakdown: ordinary %ld, ADDREV %ld, one-optimizations %ld, failed %ld\n", rank,
+ 	       total[0], total[6], total[2], total[7]);
++	printf("(%d) term ADDREV and EOT: %ld sent, %ld forwarded, %ld missed (unary known only by a later EOT), %ld too "
++	       "long; EOT %ld alone, %ld with an edge\n",
++	       rank, total[20], total[21], total[22], total[23], total[24], total[25]);
+ 	if (total[8] + total[9] + total[10] > 0)
+ 		printf("(%d) frontend sink: %ld edges, %ld EOT, %ld other messages dropped on the ranks (%ld bytes of records); "
+ 		       "debts +%ld -%ld -%ld, %ld net changes to the gateway in %ld batches, %ld on the channel in %ld blocks\n",
+@@ -988,6 +996,7 @@ void
+ ServeLoop(int port) {
+ 	principal_rank = -1; /* the root of a term is in its frontend */
+ 	OpenFileInitStruct();
++	CombustionSetup(); /* PELCR_AGG_*, PELCR_PLACE*: as in a plain run (they were not read in a backend) */
+ 	if ((rank == CH_GATEWAY) && (getenv("PELCR_FRONTEND_SINK") != NULL))
+ 		printf("(%d) PELCR_FRONTEND_SINK is ignored in a backend: each frontend asks for it\n", rank);
+ 	if (rank == CH_GATEWAY)
+@@ -1169,6 +1178,10 @@ frontend_term(void) {
+ 	printf("(%d) debts of EOT        :  %ld initial, %ld from created nodes, %ld moved here by one, %ld EOT "
+ 	       "received\n",
+ 	       rank, debt_initial, debt_created, debt_moved, debt_eot);
++	printf("(%d) ADDREV of the term  :  %ld sent, %ld forwarded, %ld missed (unary known only by a later EOT), %ld "
++	       "too long; EOT %ld alone, %ld with an edge (backend)\n",
++	       rank, backend_counters[20], backend_counters[21], backend_counters[22], backend_counters[23],
++	       backend_counters[24], backend_counters[25]);
+ 	if (frontend_sink) {
+ 		/* the cold edges counted and dropped by the ranks: added to those of the frontend (ColdSinkClose) */
+ 		printf("(%d) frontend sink       :  %ld edges, %ld EOT, %ld other messages dropped by the backend (%ld bytes "
+diff --git a/combustion.c b/combustion.c
+index 222b147..91063d3 100644
+--- a/combustion.c
++++ b/combustion.c
+@@ -1129,6 +1129,7 @@ EdgeArrival(node *n, struct messaggio *msg) {
+ /* an EOT_TAG on the side side of n */
+ void
+ EotArrival(node *n, int side) {
++	RevNoteEot(n, side); /* statistics: a unary edge that missed ADDREV (rev.c) */
+ 	if (side == LEFT)
+ 		n->left.eot++;
+ 	else
+@@ -1684,11 +1685,21 @@ AggregationSetup(void) {
+ 	PlacementSetup();
+ }
+ 
++/* the settings of the aggregation and of the placement (PELCR_AGG_*, PELCR_PLACE*): a plain run takes them in
++   ComputeResult, a backend in ServeLoop (channel.c); before 2026-12-27 the backend never read them */
++void
++CombustionSetup(void) {
++	AggregationSetup();
++}
++
++static double compute_start = 0.0, compute_end = 0.0; /* MPI_Wtime around the computation (PrintResult) */
++
+ void
+ ComputeResult() {
+ 	printf("(%d) running...\n", rank);
+ 	AggregationSetup();
+ 	ResetDieProtocol();
++	compute_start = MPI_Wtime();
+ 	while (!end_computation) {
+ 		if ((maxfires != 0) && (edge_compositions >= maxfires)) {
+ 			if (size == 1)
+@@ -1717,6 +1728,7 @@ ComputeResult() {
+ 		}
+ 	};
+ 
++	compute_end = MPI_Wtime();
+ 	printf("(%d) ...ending\n", rank);
+ 	printf("(%d) read back procedure call \n", rank);
+ 	read_back(principal);
+@@ -1792,6 +1804,9 @@ PrintResult() {
+ #endif
+ 
+ 		printf("(%d) elapsed time        :  %d\n", rank, ((int)finaltime - (int)inittime));
++		/* from the start of the distributed computation to its end on this process, as the elapsed time
++		   of a frontend measures a term (h/channel.h): the same boundaries, to the millisecond */
++		printf("(%d) computation time    :  %.3f s\n", rank, compute_end - compute_start);
+ 		printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
+ 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
+ 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);
+diff --git a/h/combustion.h b/h/combustion.h
+index eb5d083..ea459e8 100644
+--- a/h/combustion.h
++++ b/h/combustion.h
+@@ -105,6 +105,7 @@ struct mbuffer {
+ };
+ 
+ void ComputeResult();
++void CombustionSetup(void); /* the settings of aggregation and placement (also in a backend) */
+ void PrintResult();
+ 
+ int BDumpS(struct mbuffer *);
+diff --git a/h/rev.h b/h/rev.h
+index 8cbb971..06e7595 100644
+--- a/h/rev.h
++++ b/h/rev.h
+@@ -31,5 +31,7 @@ int RevFilterAdd(struct messaggio *m, node *n);
+ void RevArrive(struct messaggio *m);
+ void RevPrintStats(void);
+ void RevNoteCold(node *v);
++void RevNoteEot(const node *n, int side); /* an EOT_TAG closes a side: a unary edge that missed ADDREV? */
++void RevTermCounters(long *c);            /* the backend, end of a term: 4 counters (rev.c), then zero */
+ 
+ #endif
+diff --git a/rev.c b/rev.c
+index 67583df..372f630 100644
+--- a/rev.c
++++ b/rev.c
+@@ -53,6 +53,7 @@ long rev_late_cold = 0;  /* nodes holding an ADDREV that become cold afterwards
+ long rev_maxletters = 0; /* the longest weight carried by an ADDREV */
+ long rev_maxsemi = 0;    /* the most ADDREV held by a seminode */
+ long rev_toolong = 0;    /* unary edges not optimized: their weight is longer than the limit */
++long rev_missed = 0;     /* unary edges known as unary only by a later EOT_TAG: combusted, no ADDREV */
+ 
+ static int rev_enabled = -1;
+ static int rev_cap = 0;
+@@ -260,6 +261,40 @@ RevArrive(struct messaggio *m) {
+ 	}
+ }
+ 
++/* An EOT_TAG arrives on the side side of the hot node n (statistics, called before the EOT is
++   counted).  If the side holds one edge only and that edge would have been eligible, it was unary
++   but it came as ADD_TAG, its EOT not yet known at its source: it was combusted with its weight, and
++   the ADDREV that an EOTADD_TAG would have allowed did not happen (rev_missed).  Whether the EOT
++   travels with the last edge (Discharge in combustion.c) depends on the order in which the source
++   received its own edges, so this counts how much ADDREV depends on that order. */
++void
++RevNoteEot(const node *n, int side) {
++	const seminode *s = (side == LEFT) ? &n->left : &n->right;
++	const edge *e, *only = NULL;
++	int k = 0;
++
++	if (!RevEnabled() || (n->sto == OUT) || (s->eot != 0))
++		return;
++	for (e = s->vector; e != NULL; e = e->vector)
++		if (e->sign != REVSIGN) {
++			only = e;
++			k++;
++		}
++	if ((k == 1) && !only->revkeep && (only->creator != size) && (only->side == LEFT) && (only->sto != OUT)
++	    && !WeightIsOne(&only->weight) && (rev_length(&only->weight) <= rev_cap))
++		rev_missed++;
++}
++
++/* the counters of ADDREV of a term in the backend (channel.c), then zero */
++void
++RevTermCounters(long *c) {
++	c[0] = rev_sent;
++	c[1] = rev_forwarded;
++	c[2] = rev_missed;
++	c[3] = rev_toolong;
++	rev_sent = rev_applied = rev_forwarded = rev_cold = rev_late_cold = rev_toolong = rev_missed = 0;
++}
++
+ /* AttachNodeToCold: a node that holds an ADDREV becomes cold (statistics) */
+ void
+ RevNoteCold(node *v) {
+@@ -281,7 +316,7 @@ RevPrintStats(void) {
+ 	if (RevEnabled())
+ 		printf("(%d) ADDREV              :  %ld sent, %ld weights changed, %ld forwarded, %ld at cold nodes, "
+ 		       "%ld become cold later, longest %ld letters, at most %ld on a seminode, %ld not done (weight longer "
+-		       "than %d letters)\n",
++		       "than %d letters), %ld missed (unary known only by a later EOT)\n",
+ 		       rank, rev_sent, rev_applied, rev_forwarded, rev_cold, rev_late_cold, rev_maxletters, rev_maxsemi,
+-		       rev_toolong, rev_cap);
++		       rev_toolong, rev_cap, rev_missed);
+ }
+-- 
+2.43.0
+
