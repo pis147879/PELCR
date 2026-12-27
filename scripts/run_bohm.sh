@@ -58,6 +58,10 @@ def four = \f.\x.(f (f (f (f x))));;
 def five = \f.\x.(f (f (f (f (f x)))));;
 def six = \f.\x.(f (f (f (f (f (f x))))));;'
 
+DEFS="$DEFS
+def seven = \\f.\\x.(f (f (f (f (f (f (f x)))))));;
+def eight = \\f.\\x.(f (f (f (f (f (f (f (f x))))))));;"
+
 term_of() {
 	case "$1" in
 	dd2II) echo "((delta (delta two)) I I)" ;;
@@ -65,6 +69,8 @@ term_of() {
 	dd4II) echo "((delta (delta four)) I I)" ;;
 	dd5II) echo "((delta (delta five)) I I)" ;;
 	dd6II) echo "((delta (delta six)) I I)" ;;
+	dd7II) echo "((delta (delta seven)) I I)" ;;
+	dd8II) echo "((delta (delta eight)) I I)" ;;
 	dd7II) echo "((delta (delta (\\f.\\x.(f (f (f (f (f (f (f x))))))))) I I)" ;;
 	dd8II) echo "((delta (delta (\\f.\\x.(f (f (f (f (f (f (f (f x)))))))))) I I)" ;;
 	2222II) echo "(two two two two I I)" ;;
