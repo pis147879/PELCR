@@ -1,6 +1,6 @@
 # Memoria di progetto: PELCR
 
-_Ultimo aggiornamento: 2026-12-20_
+_Ultimo aggiornamento: 2026-12-27_
 
 ## Stato al 2026-12-14 (leggere per primo)
 
@@ -68,6 +68,8 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
   (`SERVE_COUNTERS`, indici 8-19 per il sink). Il frontend con il sink fa anche `cold_sink=count` e somma i
   conteggi dei rank in `ColdSinkAdd`. Prova: `scripts/prova-fsink.sh` (variabili FILES, NPS, REVS, MODES,
   TERM_NPS, REPEAT, RB_FILES); un backend fermato non deve lasciare rank vivi (lo script lo controlla).
+  Dal 2026-12-27 i contatori del backend sono 26: 20-23 ADDREV del termine (inviati, inoltrati, mancati, troppo
+  lunghi, `RevTermCounters` in `rev.c`), 24-25 EOT soli e con un arco; il frontend li stampa in `ADDREV of the term`.
 - 20d88bc: corretto il difetto di `funNarg`/`funType` non inizializzati (funzioni predefinite).
 
 ### Decisione: contatori separati delle composizioni (2026-12-19)
@@ -441,15 +443,102 @@ nel CSV e nel riepilogo. Questa modifica non introduce safe-operator: misura sol
 - I circa 24,6M archi scartati appartengono a un precedente run fsink, non sono una costante del sink.
   Non confrontarli come se fossero archi mancanti nello stesso run local: qui anche gli archi freddi fsink
   variano da circa 20M a 90M. Questi numeri non dimostrano una diversa definizione di `edge_compositions`.
-- La dispersione dei contatori e' osservata; la sua causa non e' ancora isolata. Con `MINPRIORITY=1`
-  la coda e' FIFO, ma l'ordine di ricezione MPI e il placement possono influenzare orientamenti e ADDREV.
-  Prima di attribuire il divario a questo meccanismo, escludere errori di raccolta/reset dei contatori,
-  lavoro di altri termini e terminazione prematura. Le 226 famiglie sono un controllo necessario, non
-  una prova completa di correttezza: servono anche invarianti di protocollo e read-back su termini piccoli.
+- La dispersione dei contatori e' osservata. Le verifiche del 2026-12-27 (sotto) escludono sottoconteggio,
+  lavoro di altri termini e terminazione prematura nei run fsink, e trovano un meccanismo verificato che
+  rende ADDREV dipendente dall'ordine di arrivo (l'EOT che arriva da solo). Che sia questo a produrre la
+  dispersione di iulia a 256 rank resta da misurare con i nuovi contatori. Le 226 famiglie sono un controllo
+  necessario, non una prova completa di correttezza: servono anche invarianti di protocollo e read-back.
 - Obiettivo: ridurre lavoro, dispersione e caso peggiore con esperimenti su una sola variabile alla volta.
   Determinismo non implica minimo lavoro; non introdurre un tie-break che violi l'ordine causale fra
   ADDREV, archi ed EOT, e non promettere il minimo globale. Confrontare prima le opzioni esistenti e
   validare una politica sperimentale disattivata per default prima di modificare quella di produzione.
+
+### Controllo dell'esecuzione su dd6: verifiche, diagnosi, `PELCR_HOLD` (2026-12-27)
+
+Log dei run di iulia copiati sul Mac in `OUTPUT/iulia-logs/dd6-local-fsink-controlled-20261226-112500/`.
+Resoconto completo nel progetto claude.ai: `claude/PELCR-controllo-esecuzione.md`.
+
+Verifiche (fatti):
+- Binario e sorgenti: HEAD 59b16cf, nessun sorgente modificato, binario (01:04) più recente dei sorgenti
+  (00:33). I run vengono da `prova-fsink.sh` con `TERM_NPS="2 4"` e `RB_FILES` impostati: dopo dd6 sono girati
+  anche i test accessori. Limite 120 s per run.
+- fsink, tre run: backend nuovo per ognuno, 0 nodi caldi rimasti, debiti in pareggio, e **8.399.051
+  composizioni fallite e lo stesso saldo di debiti spostati dall'uno (−1.399.682) in tutti e tre**, mentre il lavoro varia di 3,6
+  volte. Il termine è completo; i contatori sono azzerati per termine in `serve_counters`. Scomposizione
+  (run 1/2/3): ADDREV 8,29 / 26,9 / 42,3 M, fires 48,2 / 210,9 / 225,0 M, one-opt 18,8 / 37,5 / 41,3 M.
+- local (somme dei rank): composizioni 556,8 / 326,3 / 403,2 M, ADDREV 55,3 / 37,9 / 43,4 M, EOT soli / con
+  un arco 177,7 / 577,8, 86,1 / 329,3, 118,0 / 408,2 M. Gli archi freddi sono distribuiti in modo uniforme
+  fra i rank (dd5 a 16 rank nel cloud): l'ipotesi di una concentrazione sul rank 0 è scartata.
+- Confini dei tempi diversi: `make bench` misura il wall di mpirun (avvio, read-back, statistiche di 256
+  rank), `elapsed time` del local sono secondi interi di `time()`, fsink è il tempo del termine nel frontend.
+  Anche dentro il programma il local resta lento: massimo per rank 96 / 84 / 87 s, circa quattro volte più
+  lento per composizione (run 2: 3,9 M/s contro 15,7 M/s del fsink). Traffico del run 2: 318,5 M record e
+  42,5 GB fra rank, circa un messaggio per composizione. Causa non isolata; ipotesi: il protocollo di
+  terminazione del local (avvisi di 2+2·NP interi al rank 0, controllo O(NP²) in `AllChannelsDrainedAtRankZero`).
+  Ora il local stampa `computation time` (MPI_Wtime) con gli stessi confini del termine nel frontend.
+- **Difetto:** `ServeLoop` non chiamava `AggregationSetup`/`PlacementSetup`: il backend ignorava `PELCR_PLACE`,
+  `PELCR_PLACE_RATIO` e `PELCR_AGG_*`. I default coincidevano (`maxTick` è TICK anche da `OpenFileInitStruct`):
+  i run con i valori di default non cambiano; i run che impostavano queste variabili su un backend non le
+  provavano. Corretto con `CombustionSetup()`.
+
+Diagnosi (a 1 rank il lavoro è deterministico):
+- ADDREV contrae un unario B solo se arriva come EOTADD_TAG ed è l'unico arco del suo lato (`RevFilterAdd`).
+  `Discharge` unisce l'EOT a un arco solo nella combustione che scarica XI, e solo se quella manda un residuo
+  allo stesso seminodo; altrimenti l'EOT viaggia da solo (anche da `DischargeSide`). Contatore nuovo
+  `rev_missed` (`RevNoteEot` in `rev.c`): unari che sarebbero stati contraibili ma il cui EOT è arrivato dopo.
+- ADDREV inviati / mancati: dd3 348 / 294; dd4 11.797 / 42.464 (EOT soli 84.991, con un arco 219.095); dd5
+  1,50 M / **8,22 M** (EOT 16,4 M / 36,8 M). La maggior parte degli unari perde ADDREV per l'EOT che arriva da
+  solo, e con più rank quanti dipende dall'ordine in cui la sorgente riceve i suoi archi.
+
+Esperimenti a una variabile (cloud, dd4 NP=4 local, 6 run; mediana [min..max], cv; famiglie sempre 72):
+default 193.318 [158.942..205.493] 8,4%; `PELCR_ONEPREF=2` 171.030, 9,8%; `PELCR_PLACE=0` 183.992, 10,7%;
+`PELCR_PLACE_RATIO=10` 175.627, 12,3%; `PELCR_REV_CAP=4` 184.918, 13,8%; `PELCR_MIRROR=0` 209.751, 12,1%;
+`PELCR_AGG_FLUSH=0` 175.600, 8,5%; fsink default 190.687, 16,6%; fsink `PELCR_PLACE=0` 210.372, 9,2%.
+Le opzioni esistenti spostano la mediana al più del 12% circa e non riducono la dispersione.
+**`PELCR_HOLD=1`: 53.214 [53.104..53.261], cv 0,1%; fsink 52.956, 0,9%.**
+
+`PELCR_HOLD=1` (`distribution.c`, spenta per default):
+- `PushMessage` trattiene l'ultimo ADD_TAG verso ogni seminodo caldo del backend (nodo bersaglio e lato). Il
+  successivo ADD verso lo stesso seminodo lo spedisce e prende il suo posto; un EOT_TAG verso quel seminodo
+  viaggia con l'arco trattenuto (EOTADD_TAG); ogni altro messaggio verso quel seminodo lo fa partire prima di
+  sé. L'ordine dei messaggi verso ogni seminodo resta quello di prima; ADDREV, archi ed EOT non si scambiano;
+  i messaggi verso il frontend o verso nodi freddi non sono mai trattenuti. Un processo senza altro da fare
+  spedisce tutto (`HoldFlush` in `ComputeResult` e `ServeLoop`); il local conta gli archi trattenuti come lavoro
+  pendente (`OutgoingPendingCount`).
+- Senza ADDREV (`PELCR_REV=0`) non cambia nulla: dd4 a 1 rank 3.856.550 composizioni con e senza.
+- Composizioni a 1 rank, default → hold: dd3 4.982 → 3.539; dd4 232.622 → 52.987; dd5 36.031.372 →
+  **1.068.759** (archi freddi 14,25 M → 262.260, 1,0 s); dd6 **24.478.141** in 9,1 s su un core, 226 famiglie
+  (prima, con le catene, a 1 rank non finiva in 4 ore). dd5 a 2-8 rank 1,071-1,088 M, dd6 a 2-4 rank
+  24,59-24,91 M, local e fsink.
+- Stress dd2succ ×10 con `PELCR_REV=1`: default 4.543 [3.941..4.905] composizioni a NP 4 e 4.784 [4.586..5.061]
+  a NP 8; hold 3.921 [3.921..3.922] e 3.922.
+- Lo stesso giorno `canon_word` (`symbolic.c`) fonde due parti canoniche elemento per elemento senza scrivere le
+  catene per intero (`canon_merge`): prima il bubble sort di `canon_word_flat` prendeva oltre il 90% del tempo
+  con i pesi lunghi. Risultati identici (dd3-dd6); dd6 a 1 rank con hold da circa 50 s a 9,1 s.
+- Correttezza nel cloud con `PELCR_HOLD=1` (binario finale): `scripts/test_classes.sh` con le classi A, B e C a NP 1, 2, 4 e `PELCR_REV` 0 e 1, più lo stress
+  dd2succ ×10 a NP 4 e 8: 45 test, 0 FAIL, sia con hold sia senza. Verdetti, famiglie, forme normali (hash) e
+  costanti sono identici fra le due batterie. Unica differenza: i nodi caldi rimasti dopo ki e k2i (spazzatura
+  di K, forma normale identica) arrivano a 5 invece di 3; variano da run a run anche senza hold e con `PELCR_REV=0`.
+- Limiti: hold non è deterministico (dispersione 0,1-0,9%, non zero; il flush quando un processo è inattivo
+  dipende dai tempi) e non è il minimo globale; la tabella degli archi trattenuti occupa memoria (al più un
+  arco per seminodo verso cui un processo ha spedito). Non ancora misurato su iulia a 256 rank.
+
+Test da fare con `PELCR_HOLD` (comandi in ROADMAP, T1-T9): valori attesi e criteri.
+- T1 a 1 rank, `PELCR_REV=1`, deterministico (cloud): default dd5 36.031.372 composizioni; hold dd5 1.068.759
+  (262.260 archi freddi), dd6 24.478.141 (6.317.562 archi freddi, 226 famiglie, circa 9 s); con `PELCR_REV=0` dd4
+  3.856.550 composizioni e 1.584.302 archi freddi con e senza hold. Valori diversi su iulia vogliono dire build o
+  opzioni diverse (MAXLETTERS, `PELCR_RUNS`, cap): da capire prima di andare avanti.
+- T2 gate: dd6 fsink NP=256 con hold ok, 226 famiglie, 0 nodi caldi, nessun errore di protocollo, entro 88 s.
+- T3 dd6 NP=256: famiglie 226 in ogni run; nel fsink composizioni fallite uguali fra i run della stessa
+  configurazione (con il default erano 8.399.051 in tutti e tre); da registrare mediana, minimo, massimo e
+  dispersione, memoria di picco (la tabella di hold) e `rev_missed`, che con hold deve restare vicino a 0
+  (nel cloud 0). Riferimento default del 26-12: local 326-557 M, fsink 75-275 M.
+- T4 opzioni a una variabile: nel cloud spostano la mediana al più del 12% circa senza ridurre la dispersione;
+  su iulia vanno rifatte perché prima il backend non le leggeva.
+- T6: con hold il lavoro di local e fsink è quasi uguale, quindi il confronto dei `computation time` isola il costo
+  del local (protocollo di terminazione, traffico) dal lavoro.
+- T7-T8 correttezza: come nel cloud (45 test, 0 FAIL, risultati identici con e senza hold); l'unica differenza
+  ammessa sono i nodi caldi rimasti dopo ki e k2i (spazzatura di K), che variano anche senza hold.
 
 ## Read-back
 

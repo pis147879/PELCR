@@ -1,8 +1,8 @@
 # Roadmap
 
-_Ultimo aggiornamento: 2026-12-24. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
+_Ultimo aggiornamento: 2026-12-27. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
 visore in `agents/visore/`, il frontend Lean, dal 21 dicembre le catene di unari nei sorgenti, dal 24 il frontend
-sink).
+sink, dal 27 `PELCR_HOLD` sperimentale).
 I resoconti con tutti i numeri sono nei documenti del progetto claude.ai "PELCR" (`claude/PELCR-*.md`,
 elenco in `MEMORY.md`); qui stato e passi aperti._
 
@@ -24,7 +24,8 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
 - [ ] Più rank: lavoro e grafo finale cambiano con NP e da una run all'altra (dd4 a 2 rank fra 173.000 e 482.000
       composizioni): uno speedup va riportato con le composizioni
 - [ ] A un rank PELCR_REV=1 fa circa tre volte le composizioni di 2–8 rank (dd4: 934.344 contro 300.000–370.000,
-      anche in 0882246): capire da dove viene la differenza
+      anche in 0882246): capire da dove viene la differenza. 2026-12-27: in gran parte dagli unari il cui EOT
+      arriva da solo, dopo l'arco (`rev_missed`); con `PELCR_HOLD=1` dd4 a 1 rank 52.987, a 2-4 rank 52,7-55,0 k
 - [ ] Con ADDREV il lavoro di dd5 e dd6 su più rank cambia fino a un fattore 2: dd5 ha un pavimento netto a
       44,9 M composizioni (raggiunto spesso, mai superato in basso) e arriva a circa 90 M (spesso 88,8–90,9),
       con valori intermedi; dd6 12,0·10⁹ (755,3 s a 256 thread, 2026-12-20 05:28) o 24–25,5·10⁹, stesse
@@ -511,16 +512,49 @@ i tempi non si confrontano fra NP, le composizioni al secondo sì (cap 8: 5,5 vo
       misurano messaggi eliminati, non composizioni sul grafo freddo; ADDREV ha un contatore separato.
 - [x] Raccolte tre coppie local/fsink su iulia (2026-12-27): local 326--557M composizioni, fsink 75--275M,
       famiglie sempre 226. Dati e percorsi in MEMORY; osservata dispersione, non ancora dimostrata la causa.
-- [ ] Verificare su dd6 binario/opzioni, raccolta/reset e confini dei contatori, assenza di lavoro di altri
-      termini e completezza della terminazione; normalizzare i tempi end-to-end prima del confronto.
-      Le 226 famiglie non bastano a provare la correttezza: controllare protocollo e read-back sui casi piccoli.
-- [ ] Isolare l'effetto di ordine MPI, orientamento e ADDREV con una variabile alla volta, partendo dalle
-      opzioni esistenti (placement, orientamento, preferenza dell'uno, cap, batching). Usare backend nuovi,
-      run senza carichi concorrenti e piu' ripetizioni; per prova-fsink isolato impostare `TERM_NPS= RB_FILES=`.
-- [ ] Sperimentare una politica di controllo disattivata per default, preservando l'ordine causale fra ADDREV,
-      archi ed EOT. Valutare mediana, dispersione, caso peggiore, memoria e contatori separati: determinismo
-      non garantisce il minimo globale. Gate dd6 backend NP=256 con tempo confrontabile con ~88 s prima
-      della batteria completa; FFI incluse GMP sempre NP=1.
+- [x] Verificati su dd6 binario/opzioni, raccolta/reset, confini e terminazione (2026-12-27, MEMORY): fsink completo
+      (composizioni fallite 8.399.051 e saldo dell'uno identici nei tre run, 0 nodi caldi, debiti in pareggio);
+      confini dei tempi diversi fra local e fsink, ora `computation time` con gli stessi confini. Difetto: il
+      backend ignorava `PELCR_PLACE*` e `PELCR_AGG_*` (corretto, default invariati).
+- [x] Diagnosi a 1 rank: la maggior parte degli unari perde ADDREV perché il loro EOT arriva da solo, dopo
+      (`rev_missed`; dd5 8,22 M mancati contro 1,50 M inviati).
+- [x] Esperimenti a una variabile con le opzioni esistenti nel cloud (dd4 NP=4, 6 run): mediane entro il 12% circa,
+      dispersione 8-17% per tutte; nessuna la riduce.
+- [x] Politica sperimentale `PELCR_HOLD=1` (spenta per default): l'ultimo arco verso ogni seminodo aspetta il suo EOT,
+      ordine per seminodo invariato. Nel cloud: dd4 NP=4 53,2 k composizioni (cv 0,1%) contro 193 k (cv 8,4%);
+      dd5 a 1 rank 1,07 M contro 36,0 M; dd6 a 1 rank 24,5 M in 9,1 s, 226 famiglie. Più `canon_merge`
+      (`symbolic.c`, stessi risultati, niente bubble sort sui pesi lunghi).
+- Test da fare con `PELCR_HOLD` (2026-12-27), in quest'ordine. Prima `git am OUTPUT/patches-hold/*.patch` sul Mac e
+  push; su iulia `git pull --ff-only` e solo il pane `dd6:0.0`, verificato libero, senza altri PELCR in esecuzione
+  (`pgrep -u $USER -fa combustion`) né carichi concorrenti (`uptime`). `scripts/prova-hold.sh` stampa ogni comando
+  e scrive `results.csv` e `summary.txt` in `OUTPUT/prova-hold/<host>-<data>/`; una configurazione è
+  `"etichetta|VAR=valore,VAR=valore"` (senza spazi). Valori attesi e criteri in MEMORY.
+- [ ] T1, regressione deterministica a 1 rank (il lavoro a 1 rank non dipende dai tempi, i numeri devono essere
+      quelli del cloud): `FILE=dd5.plcr NP=1 REPS=1 MODES=local NOGATE=1 scripts/prova-hold.sh` (default e hold);
+      `FILE=dd6.plcr NP=1 REPS=1 MODES=local NOGATE=1 CONFIGS="hold|PELCR_HOLD=1" scripts/prova-hold.sh`;
+      `FILE=dd4.plcr NP=1 REPS=1 NOGATE=1 CONFIGS="rev0|PELCR_REV=0 rev0hold|PELCR_REV=0,PELCR_HOLD=1" scripts/prova-hold.sh`.
+- [ ] T2, gate: `scripts/prova-hold.sh` lo fa per primo (dd6 fsink NP=256 con hold: ok, 226 famiglie, 0 nodi caldi,
+      nessun errore di protocollo, tempo del termine entro 88 s). Se non passa, ci si ferma e si guarda il log.
+- [ ] T3, confronto dd6 NP=256 default/hold, local e fsink, backend nuovo per run: `scripts/prova-hold.sh` (REPS=3;
+      meglio `REPS=5` se c'è tempo). Mediana, minimo, massimo e dispersione di composizioni, ADDREV, mancati, archi
+      freddi, tempo di calcolo e memoria di picco.
+- [ ] T4, le opzioni a una variabile sul backend (prima del 2026-12-27 non le leggeva):
+      `CONFIGS="default| onepref2|PELCR_ONEPREF=2 place0|PELCR_PLACE=0 ratio10|PELCR_PLACE_RATIO=10 cap4|PELCR_REV_CAP=4
+      mirror0|PELCR_MIRROR=0 aggflush0|PELCR_AGG_FLUSH=0" MODES=fsink REPS=3 NOGATE=1 scripts/prova-hold.sh`.
+      Poi le stesse sopra hold (`hold|PELCR_HOLD=1 holdplace0|PELCR_HOLD=1,PELCR_PLACE=0 ...`): contano ancora?
+- [ ] T5, scala con hold: `NP=64 NOGATE=1 CONFIGS="hold|PELCR_HOLD=1" scripts/prova-hold.sh`, poi `NP=128`; con il lavoro
+      stabile il tempo di calcolo dà finalmente uno speedup confrontabile fra NP.
+- [ ] T6, tempo per composizione local contro fsink a lavoro quasi uguale (dati di T3 con hold): se il local resta
+      circa 4 volte più lento anche dentro il programma, misurare il protocollo di terminazione del local (avvisi al
+      rank 0, controllo O(NP²)) e il traffico prima di cambiare qualcosa.
+- [ ] T7, correttezza su iulia con e senza hold: `PELCR_HOLD=1 scripts/test_classes.sh` e `scripts/test_classes.sh`
+      (A, B, C a NP 1 2 4, REV 0 1, stress dd2succ a NP 4 e 8): verdetti, famiglie, forme normali e costanti identici
+      fra le due. Poi read-back a NP alto con hold: `PELCR_HOLD=1 CLASSES="A B" NPS="16 64" REVS=1 REPS=1 scripts/test_classes.sh`.
+- [ ] T8, batteria completa con hold, come quella del 2026-12-26 con `PELCR_HOLD=1` davanti
+      (`scripts/compare_pelcr_architecture.sh`: gate dd6 backend e local entro 110 s, FFI e GMP a NP=1).
+- [ ] T9 (facoltativo, Mac 16 core): `FILE=dd5.plcr NP=16 REPS=5 scripts/prova-hold.sh`.
+- [ ] Decisione (Marco): `PELCR_HOLD` diventa il default se T7 e T8 passano e in T3 mediana e caso peggiore di hold
+      stanno sotto il default senza crescita della memoria; altrimenti resta un'opzione.
 - [ ] Curva di speedup della versione attuale su godel:
       `PELCR_REV=1 PELCR_COLD_SINK=count make bench TESTFILE=dd5.plcr NPS="1 2 4 8 16 32 64" OUTDIR=OUTPUT/bench-rev1`
       e lo stesso con `PELCR_REV=0` e `OUTDIR=OUTPUT/bench-rev0`

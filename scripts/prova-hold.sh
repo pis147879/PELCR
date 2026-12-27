@@ -1,0 +1,215 @@
+#!/bin/bash
+# The control of the execution with ADDREV (2026-12-27): repeated runs of one term in the two ways,
+# local (a plain MPI job, PELCR_COLD_SINK=count, make bench) and fsink (a fresh backend for every run,
+# PELCR_FRONTEND_SINK=count, make serve and make run), for each configuration of CONFIGS, with every
+# counter of the run: ordinary and ADDREV compositions, fires, one-optimizations, failed compositions,
+# cold edges, ADDREV sent / forwarded / missed (unary edges known only by a later EOT, rev.c), EOT alone
+# or with an edge, the computation time with the same boundaries in the two ways (from the start of the
+# distributed computation to the end of the term: "computation time" of a plain run, "elapsed time" of
+# a frontend), the wall time of the launcher, the peak memory of the PELCR processes.
+#
+# A configuration is "label|VAR=value,VAR=value" (no spaces): the variables go to the processes of the run (the
+# ranks and the frontend).  One variable at a time against "default|".  PELCR_HOLD=1 is the policy that
+# keeps the last edge toward each seminode until its EOT (distribution.c), off by default.
+#
+# Gate: before the repetitions, one run of GATE_CONFIG in fsink at NP; the battery goes on only if it
+# completes with GATE_FAMILIES families, no hot node left, no fault of the protocol, and a computation
+# time of at most GATE_MAX seconds.
+#
+# Usage, from the root of the repository (iulia: Makefile.iulia gives the MPI options):
+#   scripts/prova-hold.sh                                        dd6, NP 256, default and PELCR_HOLD=1, 3 runs
+#   CONFIGS="default| onepref2|PELCR_ONEPREF=2 place0|PELCR_PLACE=0 ratio10|PELCR_PLACE_RATIO=10 \
+#            cap4|PELCR_REV_CAP=4 aggflush0|PELCR_AGG_FLUSH=0" REPS=5 scripts/prova-hold.sh
+#   FILE=dd5.plcr NP=16 REPS=5 scripts/prova-hold.sh
+# Variables (default): FILE (dd6.plcr)  NP (256)  REPS (3)  MODES ("local fsink")
+#   CONFIGS ("default| hold|PELCR_HOLD=1")  GATE_CONFIG (hold|PELCR_HOLD=1)  GATE_MAX (88)
+#   GATE_FAMILIES (226 for dd6.plcr)  NOGATE (0)  LIMIT (600 s for a run)  PORT (7470)
+#   OUT (OUTPUT/prova-hold/<host>-<date>)  NOBUILD (0)  MPIRUNFLAGS: passed on if set.
+# Output: $OUT/results.csv (one row per run), $OUT/summary.txt (median, min, max, spread for each
+# configuration and way), the logs under $OUT.  Every command is printed before it runs.
+
+set -u
+cd "$(dirname "$0")/.." || exit 2
+
+FILE=${FILE:-dd6.plcr}
+NP=${NP:-256}
+REPS=${REPS:-3}
+MODES=${MODES:-local fsink}
+CONFIGS=${CONFIGS:-default| hold|PELCR_HOLD=1}
+GATE_CONFIG=${GATE_CONFIG:-hold|PELCR_HOLD=1}
+GATE_MAX=${GATE_MAX:-88}
+case "$FILE" in dd6.plcr) GATE_FAMILIES=${GATE_FAMILIES:-226};; dd5.plcr) GATE_FAMILIES=${GATE_FAMILIES:-134};; *) GATE_FAMILIES=${GATE_FAMILIES:-};; esac
+LIMIT=${LIMIT:-600}
+PORT=${PORT:-7470}
+HOST=$(hostname -s 2>/dev/null || hostname)
+OUT=${OUT:-OUTPUT/prova-hold/$HOST-$(date +%Y%m%d-%H%M%S)}
+ME=$(id -un)
+MF=()
+[ -n "${MPIRUNFLAGS:-}" ] && MF=("MPIRUNFLAGS=$MPIRUNFLAGS")
+mkdir -p "$OUT"
+CSV=$OUT/results.csv
+echo "config,mode,file,np,rep,status,families,compositions,addrev,fires,one_opt,failed,cold_edges,rev_sent,rev_fwd,rev_missed,rev_toolong,eot_alone,eot_with,comp_time_s,wall_s,peak_gb,hot_left,env,log" > "$CSV"
+dirty=$(git status --porcelain -- '*.c' 'h/*.h' parser.y les.fl 'Makefile*' 2>/dev/null | awk '{printf " %s", $2}')
+{
+	echo "$HOST, $(date '+%Y-%m-%d %H:%M'), HEAD $(git rev-parse --short HEAD 2>/dev/null)${dirty:+, sources changed:$dirty}"
+	echo "FILE=$FILE NP=$NP REPS=$REPS MODES=$MODES"
+	echo "CONFIGS=$CONFIGS"
+	echo "GATE_CONFIG=$GATE_CONFIG GATE_MAX=$GATE_MAX GATE_FAMILIES=$GATE_FAMILIES LIMIT=$LIMIT MPIRUNFLAGS=${MPIRUNFLAGS:-(Makefile)}"
+	echo "PELCR_ variables in the environment: $(env | grep '^PELCR_' | tr '\n' ' ')"
+} > "$OUT/info.txt"
+cat "$OUT/info.txt"
+
+cmd() { printf '[PELCR CMD]'; printf ' %q' "$@"; printf '\n'; }
+
+if [ "${NOBUILD:-0}" = 0 ]; then
+	cmd make --no-print-directory gcombustion
+	make --no-print-directory gcombustion > "$OUT/build.log" 2>&1 || { echo "build failed: $OUT/build.log"; exit 1; }
+fi
+
+kill_tree() {
+	local c
+	for c in $(pgrep -P "$1" 2>/dev/null); do kill_tree "$c"; done
+	kill -TERM "$1" 2>/dev/null
+}
+rss_kb() { ps -U "$ME" -o rss= -o comm= | awk '/combustion/ {s += $1} END {print s + 0}'; }
+
+SERVE_PID=
+start_backend() { # dir envs...
+	local d=$1 t=0
+	shift
+	cmd env PELCR_REV=1 "$@" make --no-print-directory serve NP="$NP" PORT="$PORT" ${MF[@]+"${MF[@]}"}
+	env PELCR_REV=1 "$@" make --no-print-directory serve NP="$NP" PORT="$PORT" ${MF[@]+"${MF[@]}"} > "$d/serve.log" 2>&1 &
+	SERVE_PID=$!
+	while ! grep -a -q 'waiting for frontends' "$d/serve.log"; do
+		if ! kill -0 "$SERVE_PID" 2>/dev/null || [ "$t" -ge 1500 ]; then echo "the backend did not start: $d/serve.log"; return 1; fi
+		sleep 0.2; t=$((t + 1))
+	done
+}
+stop_backend() {
+	[ -n "$SERVE_PID" ] || return 0
+	kill_tree "$SERVE_PID"; sleep 1; kill_tree "$SERVE_PID"; wait "$SERVE_PID" 2>/dev/null; SERVE_PID=
+	if pgrep -f -- "-serve $PORT" > /dev/null 2>&1; then
+		echo "   ranks of the backend still alive after its stop: killed" | tee -a "$OUT/leftover.txt"
+		pkill -f -- "-serve $PORT"; sleep 1; pkill -9 -f -- "-serve $PORT"
+	fi
+}
+trap 'stop_backend; exit 130' INT TERM
+
+n=$(basename "$FILE" .plcr)
+
+# one run: config mode rep -> a row of results.csv, and the row printed
+run_one() {
+	local cfg=$1 mode=$2 rep=$3 label envs d t0 t1 peak rss pid row st
+	label=${cfg%%|*}; envs=${cfg#*|}
+	d=$OUT/$label-$mode-r$rep; mkdir -p "$d"
+	# shellcheck disable=SC2086
+	set -- ${envs//,/ }
+	if [ "$mode" = local ]; then
+		cmd env PELCR_REV=1 PELCR_COLD_SINK=count "$@" make --no-print-directory bench TESTFILE="$FILE" NPS="$NP" LIMIT="$LIMIT" OUTDIR="$d" ${MF[@]+"${MF[@]}"}
+		env PELCR_REV=1 PELCR_COLD_SINK=count "$@" make --no-print-directory bench TESTFILE="$FILE" NPS="$NP" LIMIT="$LIMIT" OUTDIR="$d" \
+			${MF[@]+"${MF[@]}"} > "$d/bench.out" 2>&1
+		row=$(awk -v rec="$d/bench/$n.rec" -v txt="$d/bench-$n.txt" -v np="$NP" '
+			/ edge compositions +:/ { c += $NF } / ADDREV compositions +:/ { a += $NF } / fires +:/ { f += $NF }
+			/ trivial +:/ { split($0, x, ":"); split(x[2], y, " "); o += y[1] }
+			/ ADDREV +: .* sent/ { split($0, x, ":"); k = split(x[2], y, ","); for (i = 1; i <= k; i++) { split(y[i], z, " ");
+				if (y[i] ~ / sent/) rs += z[1]; if (y[i] ~ /forwarded/) rf += z[1]; if (y[i] ~ /not done/) rt += z[1]; if (y[i] ~ /missed/) rm += z[1] } }
+			/ EOT +: .* alone/ { split($0, x, ":"); split(x[2], y, " "); ea += y[1]; eb += y[3] }
+			/cold graph out of memory: [0-9]+ edges/ { for (i = 1; i <= NF; i++) if ($i == "edges,") ce += $(i - 1) }
+			/ computation time +:/ { split($0, x, ":"); split(x[2], y, " "); if (y[1] + 0 > ct) ct = y[1] + 0 }
+			END { getline r < rec; split(r, q, " "); st = (q[7] == "completed") ? "ok" : q[7]; if (q[8] != "") st = st "_" q[8]
+			      pk = "-"; while ((getline line < txt) > 0) { split(line, w, " "); if (w[1] == np && w[2] != "status") pk = (w[2] == "completed") ? w[4] : w[5] }
+			      printf "%s,%s,%d,%d,%d,%d,-,%d,%d,%d,%d,%d,%d,%d,%.3f,%.1f,%s,-", st, q[6], c, a, f, o, ce, rs, rf, rm, rt, ea, eb, ct, q[3] - q[2], pk }' \
+			"$d/bench/$n-np$NP.log")
+		echo "$label,$mode,$FILE,$NP,$rep,$row,\"$envs\",$d/bench/$n-np$NP.log" >> "$CSV"
+	else
+		start_backend "$d" "$@" || { echo "$label,$mode,$FILE,$NP,$rep,nostart,,,,,,,,,,,,,,,,,,\"$envs\",$d/serve.log" >> "$CSV"; stop_backend; return; }
+		cmd env PELCR_REV=1 PELCR_FRONTEND_SINK=count "$@" make --no-print-directory run FILE="$FILE" BACKEND="localhost:$PORT" RUNDIR="$d"
+		t0=$(date +%s.%N); peak=0
+		env PELCR_REV=1 PELCR_FRONTEND_SINK=count "$@" make --no-print-directory run FILE="$FILE" BACKEND="localhost:$PORT" RUNDIR="$d" > "$d/run.out" 2>&1 &
+		pid=$!
+		while kill -0 "$pid" 2>/dev/null; do
+			rss=$(rss_kb); [ "$rss" -gt "$peak" ] && peak=$rss
+			if awk -v a="$t0" -v b="$(date +%s.%N)" -v l="$LIMIT" 'BEGIN { exit !(b - a > l) }'; then kill_tree "$pid"; echo timeout > "$d/timeout"; fi
+			sleep 1
+		done
+		wait "$pid" 2>/dev/null; t1=$(date +%s.%N)
+		row=$(awk -v wall="$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.1f", b - a }')" -v pk="$(awk -v p="$peak" 'BEGIN { printf "%.2f", p / 1048576 }')" '
+			/edge compositions +:/ { split($0, x, ":"); split(x[2], y, " "); c = y[1] }
+			/ADDREV compositions +:/ { split($0, x, ":"); split(x[2], y, " "); a = y[1] }
+			/ fires +:/ { split($0, x, ":"); split(x[2], y, " "); f = y[1] }
+			/ trivial +:/ { split($0, x, ":"); split(x[2], y, " "); o = y[1] }
+			/family reductions +:/ { split($0, x, ":"); split(x[2], y, " "); fam = y[1] }
+			/hot nodes left +:/ { split($0, x, ":"); split(x[2], y, " "); h = y[1]; seen = 1 }
+			/elapsed time +:/ { split($0, x, ":"); split(x[2], y, " "); e = y[1] }
+			/breakdown/ { for (i = 1; i <= NF; i++) if ($i == "failed") fl = $(i + 1) }
+			/ADDREV of the term/ { split($0, x, ":"); k = split(x[2], y, ","); for (i = 1; i <= k; i++) { split(y[i], z, " ");
+				if (y[i] ~ / sent/) rs = z[1]; if (y[i] ~ /forwarded/) rf = z[1]; if (y[i] ~ /missed/) rm = z[1]; if (y[i] ~ /too/) rt = z[1] }
+				if (match($0, /EOT [0-9]+ alone, [0-9]+ with/)) { split(substr($0, RSTART, RLENGTH), z, " "); ea = z[2]; eb = z[4] } }
+			/cold graph out of memory: [0-9]+ edges/ { for (i = 1; i <= NF; i++) if ($i == "edges,") ce = $(i - 1) }
+			END { st = (seen && h + 0 == 0) ? "ok" : (seen ? "hot-left" : "noend")
+			      printf "%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s", st, fam, c, a, f, o, fl, ce, rs, rf, rm, rt, ea, eb, e, wall, pk, h }' "$d/$n.log")
+		[ -f "$d/timeout" ] && row="timeout-$row"
+		grep -a -q -E 'after the end of the term|still in the batch|ERROR|Segmentation' "$d/$n.log" "$d/serve.log" && row="FAULT-$row"
+		echo "$label,$mode,$FILE,$NP,$rep,$row,\"$envs\",$d/$n.log" >> "$CSV"
+		stop_backend
+	fi
+	tail -1 "$CSV" | awk -F, '{ printf "   %-10s %-5s r%-2s %-10s families %4s compositions %12s ADDREV %11s missed %10s cold %11s time %8s s wall %7s s peak %7s GB\n", $1, $2, $5, $6, $7, $8, $9, $16, $13, $20, $21, $22 }'
+}
+
+# ---- the gate
+if [ "${NOGATE:-0}" = 0 ] && [[ " $MODES " == *" fsink "* ]]; then
+	echo "-- gate: $GATE_CONFIG, fsink, $FILE at NP=$NP (families $GATE_FAMILIES, at most $GATE_MAX s)"
+	run_one "$GATE_CONFIG" fsink gate
+	g=$(tail -1 "$CSV")
+	gst=$(echo "$g" | cut -d, -f6); gfam=$(echo "$g" | cut -d, -f7); gt=$(echo "$g" | cut -d, -f20)
+	if [ "$gst" != ok ] || { [ -n "$GATE_FAMILIES" ] && [ "$gfam" != "$GATE_FAMILIES" ]; } || \
+	   ! awk -v t="$gt" -v m="$GATE_MAX" 'BEGIN { exit !(t != "" && t + 0 <= m) }'; then
+		echo "gate failed (status $gst, families $gfam, time $gt s): the repetitions are not started" | tee "$OUT/gate-failed.txt"
+		exit 3
+	fi
+	echo "   gate passed"
+fi
+
+# ---- the repetitions: the configurations one after the other, the ways alternated
+for rep in $(seq 1 "$REPS"); do
+	for cfg in $CONFIGS; do
+		for mode in $MODES; do
+			run_one "$cfg" "$mode" "$rep"
+		done
+	done
+done
+
+# ---- summary: median, min, max and spread of each configuration and way (the gate run is left out)
+{
+	echo "PELCR control of the execution: $(head -1 "$OUT/info.txt")"
+	sed -n '2,$p' "$OUT/info.txt"
+	echo
+	echo "time: computation time with the same boundaries (plain run: start to end of the distributed computation,"
+	echo "the slowest process; frontend: the term); wall: the launcher; spread: (max - min) / median."
+	printf '%-10s %-5s %4s %4s %6s %13s %13s %13s %7s %12s %10s %8s %8s %8s %8s\n' config way runs ok fam "comp median" "comp min" "comp max" spread "ADDREV med" "missed med" "time med" "time min" "time max" "peak GB"
+	for cfg in $CONFIGS; do
+		label=${cfg%%|*}
+		for mode in $MODES; do
+			awk -F, -v l="$label" -v m="$mode" '$1 == l && $2 == m && $5 != "gate"' "$CSV" > "$OUT/.sel"
+			[ -s "$OUT/.sel" ] || continue
+			runs=$(wc -l < "$OUT/.sel"); ok=$(awk -F, '$6 == "ok"' "$OUT/.sel" | wc -l)
+			fam=$(cut -d, -f7 "$OUT/.sel" | sort -u | tr '\n' '/' | sed 's#/$##')
+			med() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | awk '{ v[NR] = $1 } END { if (NR == 0) { print "-"; exit } printf "%.15g\n", (NR % 2) ? v[(NR + 1) / 2] : (v[NR / 2] + v[NR / 2 + 1]) / 2 }'; }
+			mn() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | head -1; }
+			mx() { cut -d, -f"$1" "$OUT/.sel" | grep -E '^[0-9.]+$' | sort -n | tail -1; }
+			cm=$(med 8); spread=$(awk -v a="$(mn 8)" -v b="$(mx 8)" -v c="$cm" 'BEGIN { if (c > 0) printf "%.1f%%", 100 * (b - a) / c; else print "-" }')
+			printf '%-10s %-5s %4s %4s %6s %13s %13s %13s %7s %12s %10s %8s %8s %8s %8s\n' "$label" "$mode" "$runs" "$ok" "$fam" \
+				"$cm" "$(mn 8)" "$(mx 8)" "$spread" "$(med 9)" "$(med 16)" "$(med 20)" "$(mn 20)" "$(mx 20)" "$(mx 22)"
+		done
+	done
+	rm -f "$OUT/.sel"
+	echo
+	echo "Checks: families the same in every run; fsink: no hot node left, no fault of the protocol; the failed"
+	echo "compositions of fsink (the products that are 0) the same in every run of a term."
+	awk -F, 'NR > 1 { f[$7]++; if ($6 != "ok") bad++ ; if ($2 == "fsink" && $12 != "") fl[$12]++ }
+		END { printf "  families:"; for (k in f) printf " %s (%d runs)", k, f[k]; printf "\n  runs not ok: %d\n", bad + 0
+		      printf "  failed compositions in fsink:"; for (k in fl) printf " %s (%d runs)", k, fl[k]; printf "\n" }' "$CSV"
+	[ -f "$OUT/leftover.txt" ] && echo "  ranks of a backend left alive after its stop: $(wc -l < "$OUT/leftover.txt")"
+} > "$OUT/summary.txt"
+cat "$OUT/summary.txt"
+echo "results: $OUT"
