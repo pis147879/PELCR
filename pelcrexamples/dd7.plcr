@@ -1,0 +1,4 @@
+#def delta = \x.(x)x ;
+#def seven = \f.\x.(f)(f)(f)(f)(f)(f)(f)x ;
+(delta)(delta)seven ;
+#quit ;
