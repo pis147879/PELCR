@@ -15,10 +15,17 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       prodotto (dd2 I I −38 %, 2 2 2 2 I I −57 %, dd4 con hold −5 %); `scripts/prova-spec.sh`.
 - [x] Decisione di Marco: la lettera fusa (tipo 7 in `fusion.patch`) convive con `L_RUN`, distinta da un bit
       nel payload. Obiettivo: tempo sequenziale più basso con i safe e speedup fino a NP=256; riferimento dd7.
+- [x] iulia, `scripts/prova-spec.sh` (2026-12-28): 50 coppie uguali, identiche al cloud.
 - [ ] iulia, la batteria con `PELCR_SPEC=1`: `PELCR_SPEC=1 PELCR_HOLD=1 CLASSES="A B C" NPS="1 2 4 8"
-      scripts/test_classes.sh`, e `scripts/prova-spec.sh` (a 1 rank, deve dare 50 coppie uguali).
-- [ ] Misurare su dd5-dd7 con hold quanto pesano le parole lunghe (peso massimo, lettere per composizione,
-      tempo nel prodotto e in `WeightConcat`): dice quanto può dare la fusione su dd7.
+      scripts/test_classes.sh`.
+- [x] Su dd-n con hold le parole sono già corte (dd5: 4 lettere, catene in `L_RUN`): la tabella delle fusioni
+      ha poco da fondere su dd7. Profilo di dd5 in MEMORY: prodotto 23 %, allocazioni circa 15 %, messaggi
+      circa 18 %, statistiche su file 8 %.
+- [ ] iulia, dd7 con e senza le scritture delle statistiche: `FILE=dd7.plcr NP=16 REPS=3 MODES=local NOGATE=1
+      CONFIGS="hold|PELCR_HOLD=1 nolog|PELCR_HOLD=1,PELCR_DISABLE_STATS_LOGS=1" scripts/prova-hold.sh`, poi
+      NP=1, 64, 256 (a 256 rank sono 256 processi che fanno fflush ogni 150 azioni).
+- [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
+      conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
       O(1), scioglimento del solo primo elemento, cap di ADDREV oltre MAXLETTERS/2, espansione all'invio e
       rifusione all'arrivo) e rifare le prove di `agents/fusioni.md` con hold: test differenziale del prodotto,

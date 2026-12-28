@@ -465,6 +465,21 @@ Dove stanno le cose:
   che diminuisce il lavoro (ottimizzare la riduzione ottimale), e migliorare la parallelizzazione fino a
   riottenere la scalabilità dello speedup fino a NP=256, se il benchmark è abbastanza oneroso. Riferimento per
   ora: dd7 (con hold su iulia: 629-652 M composizioni, 227 s a 1 rank, 164 s a 16, 306 s a 256).
+- iulia, 2026-12-28 (`OUTPUT/prova-spec-20261228-120909`): `scripts/prova-spec.sh` 50 coppie uguali, con
+  composizioni e passi identici al cloud riga per riga.
+- Dove sta il lavoro su dd-n con hold (cloud, 1 rank, 2026-12-28): dd5 ha il peso più lungo di 4 lettere,
+  perché le catene di una stessa w sono già `L_RUN` (scritte per intero fino a 15.623 lettere); con
+  `PELCR_RUNS=0` dd5 fa 44.948.520 composizioni invece di 1.068.759, 65 s invece di 0,4 (il limite di ADDREV
+  conta le lettere compresse). Su dd-n la fusione utile c'è già; la tabella delle fusioni serve alle corse di w
+  diverse (dd3 I I, 2 2 2 2 I I). Rispetto a BOHM su dd-n I I: dd5 1,07 M composizioni contro 525.301
+  interazioni, dd6 24,5 M contro 11,7 M (circa 2 volte), ma dd6 7,7 s contro 0,9-1,2 s: il costo per passo
+  è circa 5 volte quello di BOHM (0,3 µs per composizione).
+- Profilo di dd5 con hold (callgrind, istruzioni, inclusivo): `product` 23 % (conversioni `to_tokens`,
+  `from_tokens`, `CompressWord` circa 11 %), `PushMessage` 10 %, `AddEdge` 10 % (quasi tutto `calloc`),
+  malloc/free in tutto circa 15 %, `WriteStats` 8 %, code dei messaggi (push, pop, memcpy) circa 8 %. Nessun
+  punto caldo unico. `PELCR_DISABLE_STATS_LOGS=1` toglie le scritture ogni 150 azioni (6 file, 3 fflush per
+  rank): dd6 a 1 rank da 8,2 a 7,7 s (−6 %). `prova-hold.sh` non lo imposta, quindi i tempi di dd7 su iulia
+  includono queste scritture, da tutti i rank.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 
