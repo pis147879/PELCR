@@ -813,3 +813,11 @@ Test da fare con `PELCR_HOLD` (comandi in ROADMAP, T1-T9): valori attesi e crite
   30424 nodi, 32949 archi (~29 s). `GML/dd5_46874_30424nodi.gml` e `.graphmlz` (GraphML compresso, 1 MB:
   il .graphml da 35 MB supera il limite di trasferimento). Sfondi `OUTPUT/website/dd5-30000nodi-sfondo-*`
   (SVG 4,6 MB, WebP 1,1-1,4 MB). `gml_to_yed.py` sopra 3000 nodi calcola il layout senza etichette (30000 nodi: 13 s).
+
+## Prove speculative-safe su iulia (2026-12-28)
+
+- Il branch `speculative-safe` parte da `addrev-frontend`/HOLD (`6a52496`); la patch 0001 è `effa564`, la patch 0002 è `8b566b5`.
+- `scripts/prova-spec.sh` è passato: **50 coppie, 0 differenti**. Con `PELCR_SPEC=1` i grafi, le composizioni e i passi coincidono con `PELCR_SPEC=0` nei casi verificati.
+- Su `dd7.plcr`, local, HOLD e SPEC hanno sempre 354 famiglie. La batteria `PELCR_SPEC=1`, tre run per NP, ha dato tempi mediani: NP=1 **233,2 s**, NP=16 **170,5 s**, NP=64 **207,9 s**, NP=256 **325,7 s**. Rispetto a HOLD non emerge un miglioramento significativo; a NP=16 il vantaggio è circa 0,6%, dentro la variabilità, mentre a NP=256 SPEC è peggiore.
+- Il confronto `PELCR_DISABLE_STATS_LOGS=1` su dd7 mostra un guadagno piccolo: a NP=1 circa **−6,5%** sul tempo di calcolo; a NP=16 circa **−3,1%**. L'idle non migliora in modo sistematico: a NP=16 la mediana è circa 61,1% con HOLD e 61,3% senza log.
+- Il run HOLD/SPEC di `dd3II.plcr` a NP=256, limite 7200 s, è stato interrotto a circa **1,6 TB** senza completare. Nessuna famiglia finale: il prodotto speculativo non evita l'esplosione del grafo. I report sono in `OUTPUT/prova-hold/` sul Mac, nelle directory `iulia-20261228-160045`, `161443`, `162344`, `163433` e `171759`.
