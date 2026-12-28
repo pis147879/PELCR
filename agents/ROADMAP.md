@@ -21,9 +21,12 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
 - [x] Su dd-n con hold le parole sono già corte (dd5: 4 lettere, catene in `L_RUN`): la tabella delle fusioni
       ha poco da fondere su dd7. Profilo di dd5 in MEMORY: prodotto 23 %, allocazioni circa 15 %, messaggi
       circa 18 %, statistiche su file 8 %.
-- [ ] iulia, dd7 con e senza le scritture delle statistiche: `FILE=dd7.plcr NP=16 REPS=3 MODES=local NOGATE=1
-      CONFIGS="hold|PELCR_HOLD=1 nolog|PELCR_HOLD=1,PELCR_DISABLE_STATS_LOGS=1" scripts/prova-hold.sh`, poi
-      NP=1, 64, 256 (a 256 rank sono 256 processi che fanno fflush ogni 150 azioni).
+- [x] iulia, dd7 con e senza le scritture delle statistiche (2026-12-28, MEMORY): −6 % a 1 rank, nulla oltre
+      64; il tempo non inattivo resta circa 63 s per rank da 16 a 256 rank.
+- [ ] iulia, dd7 con `PELCR_DIE_HOLDOFF` (1 ms e 10 ms) e confronto local/fsink:
+      `for np in 16 64 256; do FILE=dd7.plcr NP=$np REPS=2 MODES=local NOGATE=1 CONFIGS="hold|PELCR_HOLD=1
+      h1ms|PELCR_HOLD=1,PELCR_DIE_HOLDOFF=1000 h10ms|PELCR_HOLD=1,PELCR_DIE_HOLDOFF=10000" scripts/prova-hold.sh;
+      done`, poi `MODES="local fsink"` con `hold` a 64 e 256. Da guardare: `busy s`, `notices`, `rank0 s`.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in

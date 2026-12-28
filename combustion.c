@@ -50,6 +50,14 @@ static int agg_scan = 16, agg_flush = 1, agg_count = 0;
 #define DIE_NOTICE_STOP 3 /* -fires reached on some process: all of them stop (StopComputation) */
 
 static int die_idle_notice_sent = 0;
+/* The termination protocol seen by this process (PrintResult): the notices sent and received, the time spent
+   sending them (MPI_Send) and in PollDieMessages, the passages from work to idle (IdleClock).  PELCR_DIE_HOLDOFF
+   (microseconds, 0 = off, experimental): a process other than 0 sends the notice that it is idle only after
+   being idle that long without interruption.  It only delays the recognition of the end: rank 0 still ends
+   when every process has said it is idle and the counters of every channel agree.  (2026-12-28: dd7 with
+   hold on iulia stays busy about 63 s per rank at 16, 64 and 256 ranks, whatever the number of ranks.) */
+static long die_sent_idle = 0, die_sent_active = 0, die_sent_other = 0, die_received = 0, idle_periods = 0;
+static double die_send_time = 0.0, die_poll_time = 0.0, die_holdoff = 0.0, die_idle_since = -1.0;
 static int die_stop = 0; /* stopped by -fires: the queued messages are dropped, the channels drained */
 static int die_idle_rank[MAXNPROCESS];
 static int die_max_pending_load = 0;
@@ -378,9 +386,15 @@ static void
 ResetDieProtocol() {
 	int h;
 
+	const char *v = getenv("PELCR_DIE_HOLDOFF");
+
 	die_idle_notice_sent = 0;
 	die_stop = 0;
 	die_max_pending_load = 0;
+	die_holdoff = (v != NULL && atof(v) > 0.0) ? atof(v) * 1e-6 : 0.0;
+	die_idle_since = -1.0;
+	if ((rank == 0) && (die_holdoff > 0.0))
+		printf("(0) termination: a process says it is idle after %.0f us of idleness (PELCR_DIE_HOLDOFF)\n", die_holdoff * 1e6);
 	for (h = 0; h < MAXNPROCESS; h++)
 		die_idle_rank[h] = 0;
 	for (h = 0; h < MAXNPROCESS; h++) {
@@ -519,8 +533,17 @@ DieCountersChangedSinceNotice() {
 
 static void
 SendDieMessage(int dest, int state) {
+	double t0 = MPI_Wtime();
+
 	PackDieMessage(die_sendbuf, state);
 	MPI_Send(die_sendbuf, 2 + 2 * size, MPI_INT, dest, DIE_TAG, MPI_COMM_WORLD);
+	die_send_time += MPI_Wtime() - t0;
+	if (state == DIE_NOTICE_IDLE)
+		die_sent_idle++;
+	else if (state == DIE_NOTICE_ACTIVE)
+		die_sent_active++;
+	else
+		die_sent_other++;
 	if (dest == 0)
 		RememberLastSentDieCounters();
 }
@@ -557,13 +580,16 @@ DropPendingMessages(void) {
 static void
 PollDieMessages() {
 	MPI_Status die_status;
+	double t0;
 
 	if (size == 1)
 		return;
 
+	t0 = MPI_Wtime();
 	MPI_Iprobe(MPI_ANY_SOURCE, DIE_TAG, MPI_COMM_WORLD, &dieflag, &die_status);
 	while (dieflag) {
 		MPI_Recv(die_recvbuf, 2 + 2 * size, MPI_INT, die_status.MPI_SOURCE, DIE_TAG, MPI_COMM_WORLD, &die_status);
+		die_received++;
 
 		if (rank == 0) {
 			if ((die_status.MPI_SOURCE > 0) && (die_status.MPI_SOURCE < size)) {
@@ -580,6 +606,7 @@ PollDieMessages() {
 
 		MPI_Iprobe(MPI_ANY_SOURCE, DIE_TAG, MPI_COMM_WORLD, &dieflag, &die_status);
 	}
+	die_poll_time += MPI_Wtime() - t0;
 }
 
 static int
@@ -637,6 +664,8 @@ UpdateDieProtocol() {
 	UpdateDiePendingLoad();
 
 	local_idle = LocalWorkIsDrained();
+	if (!local_idle)
+		die_idle_since = -1.0;
 	if (size == 1) {
 		if (local_idle)
 			end_computation = 1;
@@ -657,6 +686,14 @@ UpdateDieProtocol() {
 
 	if (local_idle) {
 		if (!die_idle_notice_sent || DieCountersChangedSinceNotice()) {
+			if (die_holdoff > 0.0) { /* PELCR_DIE_HOLDOFF: idle long enough before saying so */
+				double now = MPI_Wtime();
+
+				if (die_idle_since < 0.0)
+					die_idle_since = now;
+				if (now - die_idle_since < die_holdoff)
+					return;
+			}
 			SendDieMessage(0, DIE_NOTICE_IDLE);
 			die_idle_notice_sent = 1;
 		}
@@ -1725,6 +1762,7 @@ IdleClock(void) {
 	if (idle && !idle_now) {
 		idle_since = MPI_Wtime();
 		idle_now = 1;
+		idle_periods++;
 	} else if (!idle && idle_now) {
 		idle_time += MPI_Wtime() - idle_since;
 		idle_now = 0;
@@ -1855,6 +1893,9 @@ PrintResult() {
 		       (compute_end > compute_start) ? 100.0 * idle_time / (compute_end - compute_start) : 0.0);
 		printf("(%d) queue of actions    :  %.1f on average, %ld at most (seen by the processed actions)\n", rank,
 		       QueueMean(), queue_max);
+		printf("(%d) termination notices :  %ld sent (%ld idle, %ld active), %ld received, %.3f s sending, %.3f s polling; "
+		       "%ld idle periods\n", rank, die_sent_idle + die_sent_active + die_sent_other, die_sent_idle, die_sent_active,
+		       die_received, die_send_time, die_poll_time, idle_periods);
 		printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);

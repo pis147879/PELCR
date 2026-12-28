@@ -480,6 +480,29 @@ Dove stanno le cose:
   punto caldo unico. `PELCR_DISABLE_STATS_LOGS=1` toglie le scritture ogni 150 azioni (6 file, 3 fflush per
   rank): dd6 a 1 rank da 8,2 a 7,7 s (−6 %). `prova-hold.sh` non lo imposta, quindi i tempi di dd7 su iulia
   includono queste scritture, da tutti i rank.
+- dd7 con hold su iulia, con e senza scritture delle statistiche (2026-12-28, mediane di 3 run, local; riportate
+  da Marco): NP 1 229,4 / 216,2 s (`PELCR_DISABLE_STATS_LOGS=1`, −5,8 %), NP 16 171,6 / 166,2 s (−3,1 %), NP 64
+  188,3 / 187,0 s, NP 256 316,7 / 323,4 s; inattività 0 %, 61 %, 66-68 %, 79-80 %; coda 290, 15, 10, 11; messaggi
+  remoti per composizione 1,0 e circa 0,69-0,71. Le statistiche non spiegano la perdita di speedup.
+- Lettura (Claude): il tempo non inattivo per rank è circa costante da 16 rank in su (66,8 s a 16, 63,6 a 64,
+  62,7 a 256), quindi la somma cresce con NP (1.068, 4.071, 16.052 s contro 229 a 1 rank). Non è solo scarsità
+  di lavoro: a 256 rank ogni rank fa circa 2,5 M composizioni in 63 s di attività, 25 µs per composizione
+  contro 0,35 a 1 rank. Sospetto: il protocollo di terminazione del local. Ogni rank diverso da 0, a ogni
+  passaggio fra lavoro e inattività, manda al rank 0 un avviso di 2+2·NP interi (2 KB a 256 rank) con
+  `MPI_Send`; nel cloud, dd5 con hold a NP 8 manda 98.218 avvisi in meno di un secondo (circa 14.000 al secondo
+  per rank). La sezione 1 di `claude/PELCR-controllo-esecuzione.md` (progetto) aveva già il local circa 4 volte
+  più lento per composizione del fsink a 256 rank su dd6.
+- `PELCR_DIE_HOLDOFF` e contatori (`combustion.c`, 2026-12-28): `PrintResult` stampa per rank gli avvisi di
+  terminazione mandati (inattivo, attivo) e ricevuti, il tempo per mandarli e per riceverli, i periodi di
+  inattività. `PELCR_DIE_HOLDOFF=us` (spento per default): un rank dice di essere inattivo solo dopo quei
+  microsecondi di inattività continua; ritarda soltanto il riconoscimento della fine. `prova-hold.sh` aggiunge
+  le colonne `busy_s` (tempo meno inattività, media sui rank), `notices_per_rank` e `rank0_poll_s`. Nel cloud,
+  dd5 con hold: a NP 4 da 33.432 a 79 avvisi con 1 ms e a 6 con 10 ms, a NP 8 da 98.218 a 580 e 14; sempre 134
+  famiglie e 0 nodi caldi rimasti. `scripts/test_classes.sh` con `PELCR_DIE_HOLDOFF=1000 PELCR_HOLD=1` (A, B, C
+  a NP 2 e 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
+- Sbilanciamento di dd7 con hold su iulia (colonna `balance`, rank più carico sulla media): 1,06 a NP 16, 1,71 a 64,
+  4,67 a 256 (riportato da Marco). Da guardare con il resto: a 256 rank il rank più carico fa circa 12 M
+  composizioni.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 
