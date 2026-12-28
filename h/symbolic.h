@@ -36,6 +36,9 @@ int findType(int tipo);
 
 /* the dynamic algebra Lambda*_nd on the weights of h/weight.h (see symbolic.c) */
 int product(const weight *a, const weight *b, weight *a1, weight *b1);
+/* the speculative product (PELCR_SPEC=1, symbolic.c): on or off, and its statistics */
+int SpecOn(void);
+extern long spec_steps, spec_probes, spec_blocks, spec_crossed, spec_opened;
 int isone(const weight *w);
 void WeightConcat(const weight *b, const weight *a, weight *out);
 void LiftWeight(weight *w);

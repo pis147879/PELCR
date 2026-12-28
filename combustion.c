@@ -1872,6 +1872,11 @@ PrintResult() {
 			printf("(%d) PELCR_HOLD          :  %ld edges kept, %ld EOT joined to a kept edge, %ld sends when idle\n",
 			       rank, hold_kept, hold_merged, hold_idle);
 		printf("(%d) max weight length   :  %ld letters (MAXLETTERS %d), %ld written out\n", rank, max_weight_length, MAXLETTERS, max_weight_expanded);
+		printf("(%d) product steps       :  %ld", rank, spec_steps);
+		if (SpecOn())
+			printf(" (PELCR_SPEC: %ld blocks of w crossed in one step, %ld w in them, %ld blocks stopped by a bang, %ld tried)",
+			       spec_blocks, spec_crossed, spec_opened, spec_probes);
+		printf("\n");
 		printf("(%d) loops               :  %ld\n", rank, lastloop);
 		printf("(%d) computing loops     :  %ld\n", rank, computing_loops);
 		printf("(%d) idle loops          :  %ld (%ld)\n", rank, lidle, idle);

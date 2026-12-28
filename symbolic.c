@@ -561,15 +561,109 @@ product_external(const letter *a, int na, const letter *b, int nb, tokbuf *a1, t
 	return 0;
 }
 
+static int product_core(int, const letter *, int, const letter *, int, tokbuf *, tokbuf *);
+
+/* The speculative product (PELCR_SPEC=1, experimental, off by default; from Safe-PELCR,
+   code/speculative/spec.patch, ported to the chains of a repeated w).  A block of w letters met
+   by a positive "!g" is crossed in one step: the bang commutes with each w while it stays above
+   the bangs met in the block (gap > pending), and the block is accepted if it has at least two w.
+   The accepted prefix is a cut in the token vector: no new letter, nothing new in the messages.
+   When the bang is no longer above (a comparison needs the names) the block stops there and the
+   classical rules go on from the first w not crossed: nothing is undone and no combustion is
+   repeated.  The result is the one of the classical rules (Safe-PELCR, Theorem 1); only the
+   number of steps changes.  A chain of a repeated w (L_RUN) stops the block: the chain has its
+   own rule, one step for the whole chain.  Only on words without external letters (L_X, L_C).
+   Statistics (PrintResult): steps of the product, blocks, w crossed in blocks, blocks stopped. */
+long spec_steps = 0, spec_probes = 0, spec_blocks = 0, spec_crossed = 0, spec_opened = 0;
+
+int
+SpecOn(void) {
+	static int on = -1;
+
+	if (on < 0) {
+		const char *e = getenv("PELCR_SPEC");
+		on = (e != NULL && e[0] != '\0' && e[0] != '0');
+	}
+	return on;
+}
+
+/* x begins with w, y with a positive bang; -1: the classical rules go on */
+static int
+block_step(const letter *x, int nx, const letter *y, int ny, tokbuf *rx, tokbuf *ry, int left) {
+	wexp gap = BANG_VALUE(y[0]), level = 0, pending = 0, next;
+	letter tmp[MAXTOK];
+	const letter *tail;
+	int count = 0, stop = 0, i, n, ok;
+
+	if (nx < 2 || (LETTER_KIND(x[1]) != L_W && LETTER_KIND(x[1]) != L_BANG))
+		return -1;
+	spec_probes++;
+	for (i = 0; i < nx; ++i) {
+		if (LETTER_KIND(x[i]) == L_BANG) {
+			pending = BANG_VALUE(x[i]);
+			continue;
+		}
+		if (LETTER_KIND(x[i]) != L_W)
+			break; /* also a chain L_RUN */
+		if (gap <= pending) {
+			spec_opened++;
+			break;
+		}
+		next = gap - pending + GEN_LIFT(x[i]) - 1;
+		if (next > WEXP_MAX)
+			return -1;
+		level += pending;
+		pending = 0;
+		gap = next;
+		stop = i + 1;
+		++count;
+	}
+	if (count < 2)
+		return -1;
+	spec_blocks++;
+	spec_crossed += count;
+	tail = y + 1;
+	n = ny - 1;
+	if (gap) {
+		n = with_head(MakeBang(gap), tail, n, tmp);
+		tail = tmp;
+	}
+	ok = left ? product_core(1, x + stop, nx - stop, tail, n, rx, ry) : product_core(1, tail, n, x + stop, nx - stop, ry, rx);
+	if (!ok)
+		return 0;
+	if (level)
+		tb_prefix(ry, MakeBang(level));
+	for (i = stop; i > 0; --i)
+		tb_prefix(rx, x[i - 1]);
+	return left ? 9 : 8;
+}
+
+static int
+product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b1) {
+	return product_core(0, a, na, b, nb, a1, b1);
+}
+
+/* no external letters: the speculative product applies */
+static int
+plain_tokens(const letter *t, int n) {
+	int i;
+
+	for (i = 0; i < n; ++i)
+		if (LETTER_KIND(t[i]) == L_X || LETTER_KIND(t[i]) == L_C)
+			return 0;
+	return 1;
+}
+
 /* a^* b = b1 a1^* on two words in token form; 0 if a^* b = 0.  The return value tells
    which rule applied (40, 42: change of polarity, see NodeCombustion). */
 static int
-product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b1) {
+product_core(int spec, const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b1) {
 	letter ha, hb, tmp[MAXTOK];
 	int ka, kb, n, r;
 	wexp px;
 	long k;
 
+	spec_steps++;
 	if (na == 0) {
 		tb_append(b1, b, nb);
 		return 1;
@@ -590,7 +684,7 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 			long c = RUN_TOK_COUNT(ha);
 			wexp s = RUN_STEP(ha);
 			n = with_head(MakeBang(BANG_VALUE(hb) + s), b + 1, nb - 1, tmp);
-			r = product1(a + 1, na - 1, tmp, n, a1, b1);
+			r = product_core(spec, a + 1, na - 1, tmp, n, a1, b1);
 			if (!r)
 				return 0;
 			if (c > 1)
@@ -605,7 +699,7 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 			long c = RUN_TOK_COUNT(hb);
 			wexp s = RUN_STEP(hb);
 			n = with_head(MakeBang(BANG_VALUE(ha) + s), a + 1, na - 1, tmp);
-			r = product1(tmp, n, b + 1, nb - 1, a1, b1);
+			r = product_core(spec, tmp, n, b + 1, nb - 1, a1, b1);
 			if (!r)
 				return 0;
 			if (c > 1)
@@ -629,14 +723,24 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 			tmp[j++] = (c - 1 >= 2) ? run_tok(w0, c - 1) : w0;
 			memcpy(tmp + j, rest, (size_t)nr * sizeof(letter));
 			if (ka == L_RUN)
-				return product1(tmp, j + nr, b, nb, a1, b1);
+				return product_core(spec, tmp, j + nr, b, nb, a1, b1);
 			else
-				return product1(a, na, tmp, j + nr, a1, b1);
+				return product_core(spec, a, na, tmp, j + nr, a1, b1);
 		}
 	}
 
+	if (spec && (ka == L_W) && (kb == L_BANG)) {
+		r = block_step(a, na, b, nb, a1, b1, 1);
+		if (r >= 0)
+			return r;
+	} else if (spec && (kb == L_W) && (ka == L_BANG)) {
+		r = block_step(b, nb, a, na, b1, a1, 0);
+		if (r >= 0)
+			return r;
+	}
+
 	if (((ka == L_P) && (kb == L_P)) || ((ka == L_Q) && (kb == L_Q))) {
-		if (product1(a + 1, na - 1, b + 1, nb - 1, a1, b1)) {
+		if (product_core(spec, a + 1, na - 1, b + 1, nb - 1, a1, b1)) {
 			local_family_reductions++;
 			return 3;
 		} else
@@ -649,7 +753,7 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 		if (ka != kb)
 			return 0;
 		if (GEN_INDEX(ha) == GEN_INDEX(hb))
-			return product1(a + 1, na - 1, b + 1, nb - 1, a1, b1) ? 4 : 0;
+			return product_core(spec, a + 1, na - 1, b + 1, nb - 1, a1, b1) ? 4 : 0;
 		else
 			return 0;
 	}
@@ -657,7 +761,7 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 	else if ((ka == L_BANG) && (kb == L_BANG)) {
 		wexp p1 = BANG_VALUE(ha), p2 = BANG_VALUE(hb);
 		if (p1 == p2) {
-			r = product1(a + 1, na - 1, b + 1, nb - 1, a1, b1);
+			r = product_core(spec, a + 1, na - 1, b + 1, nb - 1, a1, b1);
 			if (!r)
 				return 0;
 			tb_prefix(a1, MakeBang(p1));
@@ -668,14 +772,14 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 				return 5;
 		} else if (p1 < p2) {
 			n = with_head(MakeBang(p2 - p1), b + 1, nb - 1, tmp);
-			if (!product1(a + 1, na - 1, tmp, n, a1, b1))
+			if (!product_core(spec, a + 1, na - 1, tmp, n, a1, b1))
 				return 0;
 			tb_prefix(a1, MakeBang(p1));
 			tb_prefix(b1, MakeBang(p1));
 			return 6;
 		} else {
 			n = with_head(MakeBang(p1 - p2), a + 1, na - 1, tmp);
-			if (!product1(tmp, n, b + 1, nb - 1, a1, b1))
+			if (!product_core(spec, tmp, n, b + 1, nb - 1, a1, b1))
 				return 0;
 			tb_prefix(a1, MakeBang(p2));
 			tb_prefix(b1, MakeBang(p2));
@@ -688,9 +792,9 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 		px = BANG_VALUE(ha) + GEN_LIFT(hb) - 1;
 		if (px != 0) {
 			n = with_head(MakeBang(px), a + 1, na - 1, tmp);
-			r = product1(tmp, n, b + 1, nb - 1, a1, b1);
+			r = product_core(spec, tmp, n, b + 1, nb - 1, a1, b1);
 		} else
-			r = product1(a + 1, na - 1, b + 1, nb - 1, a1, b1);
+			r = product_core(spec, a + 1, na - 1, b + 1, nb - 1, a1, b1);
 		if (!r)
 			return 0;
 		tb_prefix(b1, hb);
@@ -704,9 +808,9 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 		px = BANG_VALUE(hb) + GEN_LIFT(ha) - 1;
 		if (px != 0) {
 			n = with_head(MakeBang(px), b + 1, nb - 1, tmp);
-			r = product1(a + 1, na - 1, tmp, n, a1, b1);
+			r = product_core(spec, a + 1, na - 1, tmp, n, a1, b1);
 		} else
-			r = product1(a + 1, na - 1, b + 1, nb - 1, a1, b1);
+			r = product_core(spec, a + 1, na - 1, b + 1, nb - 1, a1, b1);
 		if (!r)
 			return 0;
 		tb_prefix(a1, ha);
@@ -718,7 +822,7 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 
 	else if ((ka == L_BANG) && ((kb == L_P) || (kb == L_Q))) {
 		/* !(u)^* x = x !(u)^* for x = p, q of lift 1 (COMMUTATION) */
-		if (!product1(a, na, b + 1, nb - 1, a1, b1))
+		if (!product_core(spec, a, na, b + 1, nb - 1, a1, b1))
 			return 0;
 		tb_prefix(b1, hb);
 		return 50;
@@ -726,7 +830,7 @@ product1(const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b
 
 	else if (((ka == L_P) || (ka == L_Q)) && (kb == L_BANG)) {
 		/* x^* !(u) = !(u) x^* for x = p, q of lift 1 (COMMUTATION) */
-		if (!product1(a + 1, na - 1, b, nb, a1, b1))
+		if (!product_core(spec, a + 1, na - 1, b, nb, a1, b1))
 			return 0;
 		tb_prefix(a1, ha);
 		return 51;
@@ -892,7 +996,7 @@ product(const weight *a, const weight *b, weight *a1, weight *b1) {
 		nb = to_tokens(WLETTERS_C(b), b->n1, b->t1, tb);
 		tb_init(&r1);
 		tb_init(&s1);
-		out = product1(ta, na, tb, nb, &r1, &s1);
+		out = product_core(SpecOn() && plain_tokens(ta, na) && plain_tokens(tb, nb), ta, na, tb, nb, &r1, &s1);
 		if (out) {
 			classical_tokens(a1, &r1);
 			classical_tokens(b1, &s1);

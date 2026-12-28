@@ -1,12 +1,31 @@
 # Roadmap
 
-_Ultimo aggiornamento: 2026-12-27. Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
+_Ultimo aggiornamento: 2026-12-28. Ramo `speculative-safe` dal 28 dicembre (safe speculativi, sezione sotto).
+Branch di lavoro: `addrev-frontend` (9141443 orientamento nei sorgenti, poi il
 visore in `agents/visore/`, il frontend Lean, dal 21 dicembre le catene di unari nei sorgenti, dal 24 il frontend
 sink, dal 27 `PELCR_HOLD` sperimentale).
 I resoconti con tutti i numeri sono nei documenti del progetto claude.ai "PELCR" (`claude/PELCR-*.md`,
 elenco in `MEMORY.md`); qui stato e passi aperti._
 
 ## In corso
+
+### Safe speculativi sul ramo `speculative-safe` (dal 2026-12-28, MEMORY)
+
+- [x] `spec.patch` di Safe-PELCR portata su 6a52496 (`PELCR_SPEC=1`, spenta): stessa esecuzione, meno passi del
+      prodotto (dd2 I I −38 %, 2 2 2 2 I I −57 %, dd4 con hold −5 %); `scripts/prova-spec.sh`.
+- [x] Decisione di Marco: la lettera fusa (tipo 7 in `fusion.patch`) convive con `L_RUN`, distinta da un bit
+      nel payload. Obiettivo: tempo sequenziale più basso con i safe e speedup fino a NP=256; riferimento dd7.
+- [ ] iulia, la batteria con `PELCR_SPEC=1`: `PELCR_SPEC=1 PELCR_HOLD=1 CLASSES="A B C" NPS="1 2 4 8"
+      scripts/test_classes.sh`, e `scripts/prova-spec.sh` (a 1 rank, deve dare 50 coppie uguali).
+- [ ] Misurare su dd5-dd7 con hold quanto pesano le parole lunghe (peso massimo, lettere per composizione,
+      tempo nel prodotto e in `WeightConcat`): dice quanto può dare la fusione su dd7.
+- [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
+      O(1), scioglimento del solo primo elemento, cap di ADDREV oltre MAXLETTERS/2, espansione all'invio e
+      rifusione all'arrivo) e rifare le prove di `agents/fusioni.md` con hold: test differenziale del prodotto,
+      stessa esecuzione dell'originale, tempi e memoria su dd3 I I e 2 2 2 2 I I a cap 8, 128, 1023.
+- [ ] Poi su iulia: tempi a 1, 8, 16 rank con e senza fusione, con hold (dd5-dd7, dd3 I I con budget).
+- [ ] Dizionario delle voci per coppia di rank (oggi i messaggi portano le parole espanse) e concatenazione
+      senza espansione (serve per andare senza limite su 2 2 2 2 I I).
 
 ### Accumulo degli unari: ADDREV (`PELCR_REV=1`)
 

@@ -428,6 +428,46 @@ Dove stanno le cose:
   libopenmpi-dev openmpi-bin`, `Makefile.head -> Makefile.linux`; il binario va lanciato dalla radice del repo
   (scrive in `LOGS/`, altrimenti segfault in `BuildApplication`).
 
+### Ramo `speculative-safe` (2026-12-28)
+
+- Creato da Marco il 2026-12-28 da `addrev-frontend` a 6a52496 (versione con `PELCR_HOLD`, il riferimento
+  attuale), su `origin`. Scopo: portare in PELCR i safe operator speculativi provati in Safe-PELCR
+  (`~/marco.live/TEX/2026/Safe-PELCR/`, `code/speculative/`, `agents/combustioni.md`, `agents/fusioni.md`).
+- Il meccanismo voluto da Marco: una corsa di generatori w fusa speculativamente in un generatore nuovo, con il
+  riassunto dell'effetto di tutta la catena, che nel prodotto costa un passo dell'algebra (più uno per vedere
+  se il primo generatore innesca la commutazione). In Safe-PELCR è `fusion.patch` (lettera `L_F` di tipo 7,
+  voce immutabile con span, D e T; commutazione in blocco e annichilazione di due copie in O(1), scioglimento
+  negli altri casi), sopra `spec.patch`. Le patch sono per PELCR 0882246; i loro `index` non sono nel repo:
+  si applicano su 0882246 e si portano con cherry-pick.
+- Risultati di Safe-PELCR (15-16 dicembre, cloud): `spec.patch` (blocco di w attraversato in un passo dentro il
+  singolo prodotto, nessuna lettera nuova) toglie il 26-51 % dei passi del prodotto ma non dà guadagni di tempo
+  misurabili. La fusione sì: dd3 I I a 1 rank (fermato a 1 M composizioni) da 1,16 a 0,91 s con limite 8 e da
+  3,81 a 0,98 s con limite 128, memoria da 1.338 a 113 MB; con la rifusione all'arrivo (quarta versione) il
+  rapporto dei tempi resta 0,52-0,67 da 1 a 8 rank; 2 2 2 2 I I con limite alto scende verso 1.650
+  composizioni (BOHM 260). Le composizioni non cambiano: cambia il costo di ciascuna.
+- Nella versione attuale c'è già un caso particolare: `L_RUN` (catene di una stessa w ripetuta, 29f0f67, attiva
+  per default, `PELCR_RUNS=0` la spegne) attraversa un `!n` in un passo e viaggia fra rank senza tabella.
+  `fusion.patch` usa lo stesso tipo 7 e il campo del tipo ha 3 bit tutti usati: va deciso se la lettera fusa
+  sostituisce `L_RUN` o se convivono (un bit nel payload).
+- Primo passo, `spec.patch` portata (`PELCR_SPEC=1`, spenta per default; `symbolic.c`): un solo conflitto in
+  `product1`, con le regole di `L_RUN`. Un blocco si ferma a una catena `L_RUN`, che ha la sua regola; le
+  chiamate ricorsive delle regole di `L_RUN` portano il flag. Nuova riga `product steps` in `PrintResult`
+  (passi del prodotto; con `PELCR_SPEC=1` anche blocchi, w attraversate, blocchi fermati da un `!`).
+  `scripts/prova-spec.sh`: 10 termini x 5 configurazioni (REV 0, REV 1, hold, e le ultime due con
+  `PELCR_RUNS=0`), stessa esecuzione con `PELCR_SPEC` 0 e 1 (composizioni, fires, uni, famiglie, nodi finali,
+  Result, pesi del grafo finale) in tutte le 50 coppie. Passi del prodotto, `PELCR_SPEC` 0 → 1: dd2 I I
+  4.057 → 2.497 (−38 %), con hold 4.288 → 2.600; 2 2 2 2 I I 683.211 → 294.983 (−57 %); dd4 499.513 → 450.965
+  (−10 %), con hold 100.099 → 95.399 (−5 %); dd2s −5 %; senza ADDREV nessun blocco. `scripts/test_classes.sh`
+  con `PELCR_SPEC=1 PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL; forme
+  normali e costanti come la batteria con solo hold (fibonacci 52 famiglie invece di 51 a NP 2 anche con REV 0,
+  dove i blocchi non scattano: è lo scheduling, come nella batteria dei piazzamenti).
+- Obiettivo dato da Marco (2026-12-28): migliorare il tempo assoluto sul sequenziale con il meccanismo dei safe,
+  che diminuisce il lavoro (ottimizzare la riduzione ottimale), e migliorare la parallelizzazione fino a
+  riottenere la scalabilità dello speedup fino a NP=256, se il benchmark è abbastanza oneroso. Riferimento per
+  ora: dd7 (con hold su iulia: 629-652 M composizioni, 227 s a 1 rank, 164 s a 16, 306 s a 256).
+- Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
+  catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
+
 ## Repository
 
 - Branch principale: `master` (`origin/HEAD -> origin/master`).
