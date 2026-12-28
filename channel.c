@@ -825,6 +825,21 @@ sink_pending(void) {
 	return n;
 }
 
+/* The useful time of a term in a backend (Marco, 2026-12-28: a backend never ends, its time is the one of the
+   last useful step): the gateway notes when the first actions of the term arrive, every rank the end of its
+   last iteration that processed actions, and the time of those iterations.  At the end of the term the gateway
+   sends the frontend the last of those ends minus the start, and the busy time per rank (mean and largest).
+   The clock is the time of day: the ranks of one machine read the same clock. */
+static double serve_term_start = -1.0, serve_last_work = 0.0, serve_busy = 0.0;
+
+static double
+serve_clock(void) {
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	return (double)tv.tv_sec + 1e-6 * (double)tv.tv_usec;
+}
+
 /* the counters of a term on this rank, then zero */
 static void
 serve_counters(long *c) {
@@ -860,6 +875,10 @@ serve_counters(long *c) {
 	RevTermCounters(&c[20]); /* c[20] sent, c[21] forwarded, c[22] missed, c[23] too long */
 	c[24] = eot_alone;
 	c[25] = eot_with_edge;
+	c[26] = (long)(serve_last_work * 1e6); /* microseconds of the time of day; the largest over the ranks */
+	c[27] = (long)(serve_busy * 1e6);      /* summed over the ranks */
+	c[28] = c[27];                         /* the largest over the ranks */
+	serve_last_work = serve_busy = 0.0;
 	eot_alone = eot_with_edge = 0;
 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
 	addrev_compositions = failed_compositions = 0;
@@ -872,7 +891,7 @@ serve_counters(long *c) {
 	table_init(BookTable[size]);
 }
 
-#define SERVE_COUNTERS 26
+#define SERVE_COUNTERS 29
 
 static void
 serve_term_end(void) {
@@ -887,14 +906,23 @@ serve_term_end(void) {
 			MPI_Send(&ask, 1, MPI_INT, r, CHANNEL_STATS_TAG, MPI_COMM_WORLD);
 			MPI_Recv(c, SERVE_COUNTERS, MPI_LONG, r, CHANNEL_STATS_TAG, MPI_COMM_WORLD, &st);
 			for (k = 0; k < SERVE_COUNTERS; k++)
-				total[k] += c[k];
+				if ((k == 26) || (k == 28))
+					total[k] = (c[k] > total[k]) ? c[k] : total[k];
+				else
+					total[k] += c[k];
 		}
+	/* the useful time of the term: from its first actions to the last useful step of any rank */
+	total[26] = ((total[26] > 0) && (serve_term_start > 0.0)) ? total[26] - (long)(serve_term_start * 1e6) : 0;
+	total[27] /= size;
+	serve_term_start = -1.0;
 	ch_put_block(CH_STATS, SERVE_COUNTERS, total, (long)sizeof(total));
 	printf("(%d) term over: %ld compositions, %ld family reductions, %ld hot nodes left (%ld messages of closed "
 	       "channels dropped)\n",
 	       rank, total[0], total[3], total[4], ch_dropped);
 	printf("(%d) term composition breakdown: ordinary %ld, ADDREV %ld, one-optimizations %ld, failed %ld\n", rank,
 	       total[0], total[6], total[2], total[7]);
+	printf("(%d) term useful time: %.3f s from its first actions to the last useful step; busy per rank %.3f s on average, "
+	       "%.3f s at most\n", rank, 1e-6 * total[26], 1e-6 * total[27], 1e-6 * total[28]);
 	printf("(%d) term ADDREV and EOT: %ld sent, %ld forwarded, %ld missed (unary known only by a later EOT), %ld too "
 	       "long; EOT %ld alone, %ld with an edge\n",
 	       rank, total[20], total[21], total[22], total[23], total[24], total[25]);
@@ -931,6 +959,8 @@ serve_blocks(void) {
 		if (h.type == CH_ACTIONS) {
 			char *p = in_buf + pos;
 			int i;
+			if (serve_term_start < 0.0)
+				serve_term_start = serve_clock(); /* the first actions of a term */
 			for (i = 0; i < h.count; i++) {
 				struct messaggio m;
 				p += MessageUnpack(&m, p);
@@ -1016,10 +1046,20 @@ ServeLoop(int port) {
 				MPI_Send(c, SERVE_COUNTERS, MPI_LONG, CH_GATEWAY, CHANNEL_STATS_TAG, MPI_COMM_WORLD);
 			}
 		}
-		FunReceiveMessages();
-		FunInteraction();
-		if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
-			HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
+		{
+			long before = processed_actions;
+			double t0 = serve_clock(), t1;
+
+			FunReceiveMessages();
+			FunInteraction();
+			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
+				HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
+			if (processed_actions != before) { /* a useful step: its end, and its time */
+				t1 = serve_clock();
+				serve_busy += t1 - t0;
+				serve_last_work = t1;
+			}
+		}
 		sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
 		if (rank == CH_GATEWAY)
 			ch_flush(0);
@@ -1165,6 +1205,9 @@ frontend_term(void) {
 
 	printf("(%d) finished - collecting results\n", rank);
 	printf("(%d) elapsed time        :  %.3f s\n", rank, now_seconds() - t0);
+	printf("(%d) useful time         :  %.3f s (backend: from the first actions of the term to its last useful step; busy per "
+	       "rank %.3f s on average, %.3f s at most)\n", rank, 1e-6 * backend_counters[26], 1e-6 * backend_counters[27],
+	       1e-6 * backend_counters[28]);
 	printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 	printf("(%d) cold nodes          :  %ld\n", rank, cold_nodes);
 	printf("(%d) edge compositions   :  %ld (backend)\n", rank, backend_counters[0]);

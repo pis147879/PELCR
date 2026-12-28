@@ -58,6 +58,19 @@ static int die_idle_notice_sent = 0;
    hold on iulia stays busy about 63 s per rank at 16, 64 and 256 ranks, whatever the number of ranks.) */
 static long die_sent_idle = 0, die_sent_active = 0, die_sent_other = 0, die_received = 0, idle_periods = 0;
 static double die_send_time = 0.0, die_poll_time = 0.0, die_holdoff = 0.0, die_idle_since = -1.0;
+/* PELCR_DIE_POLL=k (default 1, experimental): while it has work a process looks for termination notices
+   (MPI_Iprobe) only every k iterations of ComputeResult, always when it is drained.  Every MPI call drives the
+   progress of all the channels; the notices only matter for the end and for -fires, which come k iterations
+   later at most. */
+static long die_poll_every = 1, die_poll_count = 0;
+/* Per rank, the cost of the term without its end (Marco, 2026-12-28): the computation time of a plain run ends
+   for every rank at the final notice of rank 0, after the termination protocol.  work_end is the last time the
+   rank was drained after some work (no action pending, nothing left to send, the kept edges sent), from the
+   start of the computation, with the time spent until then in the termination protocol and in receiving and
+   sending (WorkEndClock); and the iterations of ComputeResult, with and without actions. */
+static double mpi_recv_time = 0.0, mpi_send_time = 0.0, work_end = 0.0, work_end_protocol = 0.0, work_end_mpi = 0.0;
+static long loop_iterations = 0, work_iterations = 0;
+static int work_drained = 1;
 static int die_stop = 0; /* stopped by -fires: the queued messages are dropped, the channels drained */
 static int die_idle_rank[MAXNPROCESS];
 static int die_max_pending_load = 0;
@@ -393,6 +406,11 @@ ResetDieProtocol() {
 	die_max_pending_load = 0;
 	die_holdoff = (v != NULL && atof(v) > 0.0) ? atof(v) * 1e-6 : 0.0;
 	die_idle_since = -1.0;
+	v = getenv("PELCR_DIE_POLL");
+	die_poll_every = (v != NULL && atol(v) > 1) ? atol(v) : 1;
+	die_poll_count = 0;
+	if ((rank == 0) && (die_poll_every > 1))
+		printf("(0) termination: notices looked for every %ld iterations while working (PELCR_DIE_POLL)\n", die_poll_every);
 	if ((rank == 0) && (die_holdoff > 0.0))
 		printf("(0) termination: a process says it is idle after %.0f us of idleness (PELCR_DIE_HOLDOFF)\n", die_holdoff * 1e6);
 	for (h = 0; h < MAXNPROCESS; h++)
@@ -660,10 +678,10 @@ static void
 UpdateDieProtocol() {
 	int local_idle;
 
-	PollDieMessages();
 	UpdateDiePendingLoad();
-
 	local_idle = LocalWorkIsDrained();
+	if (local_idle || (die_poll_every <= 1) || ((++die_poll_count % die_poll_every) == 0))
+		PollDieMessages(); /* the notices carry no work: the load does not change */
 	if (!local_idle)
 		die_idle_since = -1.0;
 	if (size == 1) {
@@ -1706,7 +1724,12 @@ FunInteraction() {
 			/*********** SendNum 4 : SEND per TIMEOUT ************************/
 			/*FunReceiveMessages() ;*/
 
-			MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
+			{
+				double t0 = MPI_Wtime();
+
+				MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
+				mpi_send_time += MPI_Wtime() - t0;
+			}
 
 			outcontrol[h] = 0;
 			outbytes[h] = 0;
@@ -1756,6 +1779,18 @@ static double idle_time = 0.0, idle_since = 0.0;
 static int idle_now = 0;
 
 static void
+WorkEndClock(void) {
+	int drained = LocalWorkIsDrained();
+
+	if (drained && !work_drained) {
+		work_end = MPI_Wtime() - compute_start;
+		work_end_protocol = die_send_time + die_poll_time;
+		work_end_mpi = mpi_recv_time + mpi_send_time;
+	}
+	work_drained = drained;
+}
+
+static void
 IdleClock(void) {
 	int idle = (pending_actions == 0) && (local_pending == 0);
 
@@ -1783,14 +1818,22 @@ ComputeResult() {
 		}
 		maxubound = 1;
 		if (!THREAD) {
+			double t0;
+
+			loop_iterations++;
 			UpdateDiePendingLoad();
+			t0 = MPI_Wtime();
 			FunReceiveMessages();
+			mpi_recv_time += MPI_Wtime() - t0;
 			UpdateDiePendingLoad();
 			IdleClock();
+			if (pending_actions > 0)
+				work_iterations++;
 			FunInteraction();
 			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
 				HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
 			UpdateDieProtocol();
+			WorkEndClock();
 		}
 		if (THREAD) {
 			exit(-1);
@@ -1896,6 +1939,11 @@ PrintResult() {
 		printf("(%d) termination notices :  %ld sent (%ld idle, %ld active), %ld received, %.3f s sending, %.3f s polling; "
 		       "%ld idle periods\n", rank, die_sent_idle + die_sent_active + die_sent_other, die_sent_idle, die_sent_active,
 		       die_received, die_send_time, die_poll_time, idle_periods);
+		printf("(%d) work end            :  %.3f s (last drained after work, %.3f ms before the end; before it %.3f s in the "
+		       "termination protocol, %.3f s receiving and sending)\n", rank, work_end,
+		       (work_end > 0.0) ? 1e3 * (compute_end - compute_start - work_end) : 0.0, work_end_protocol, work_end_mpi);
+		printf("(%d) loop iterations     :  %ld, %ld with actions; %.3f s receiving (FunReceiveMessages), %.3f s sending "
+		       "(MPI_Bsend)\n", rank, loop_iterations, work_iterations, mpi_recv_time, mpi_send_time);
 		printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);

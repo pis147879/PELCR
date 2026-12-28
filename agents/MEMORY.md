@@ -503,6 +503,34 @@ Dove stanno le cose:
 - Sbilanciamento di dd7 con hold su iulia (colonna `balance`, rank più carico sulla media): 1,06 a NP 16, 1,71 a 64,
   4,67 a 256 (riportato da Marco). Da guardare con il resto: a 256 rank il rank più carico fa circa 12 M
   composizioni.
+- Per rank, dd7 con hold a NP 256 (`OUTPUT/prova-hold/iulia-20261228-132411/hold-local-r2`): `computation time`
+  316,69 s per tutti (finisce all'avviso finale del rank 0); tempo non inattivo da 34 a 81 s (mediana 67),
+  scorrelato dalle composizioni del rank (correlazione 0,008): il rank 139 fa 14,7 M composizioni ed è occupato
+  81 s, il rank 102 ne fa 1,86 M ed è occupato 62 s; il rank 0 ne fa 2,35 M (70 s). Circa 60 s per rank non sono
+  lavoro sulle composizioni.
+- Tempo per rank senza la fine (proposta di Marco, 2026-12-28, `combustion.c`): `PrintResult` stampa `work end`,
+  l'ultimo istante in cui il rank si è svuotato dopo aver lavorato (nessuna azione, niente da spedire, archi
+  trattenuti spediti), dall'inizio del calcolo, con il tempo speso fino ad allora nel protocollo di terminazione e
+  a ricevere e spedire; e `loop iterations` (con e senza azioni, secondi in `FunReceiveMessages` e in
+  `MPI_Bsend`). `prova-hold.sh`: colonne `work_end_s` (massimo sui rank: il tempo vero del calcolo), `recv_s`,
+  `send_s`, `work_iters` (medie sui rank). Nel cloud la coda dopo la fine del lavoro è sotto 1,5 ms (dd4 e dd5
+  a NP 4 e 8).
+- `PELCR_DIE_POLL=k` (default 1, sperimentale): mentre lavora un rank cerca gli avvisi di terminazione
+  (`MPI_Iprobe`) solo ogni k iterazioni, sempre quando è vuoto. Ipotesi da provare: ogni chiamata MPI fa avanzare
+  tutti i canali, quindi costa di più con più rank, mentre le iterazioni per rank calano con NP: il prodotto è
+  circa costante, come i 63 s per rank. Nel cloud dd5 con hold a NP 4 e 8 con `PELCR_DIE_POLL=64` e
+  `PELCR_DIE_HOLDOFF=1000`: 134 famiglie, 0 nodi caldi. `scripts/test_classes.sh` con `PELCR_DIE_POLL=64
+  PELCR_DIE_HOLDOFF=1000 PELCR_HOLD=1` (A, B, C a NP 2 e 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
+- Il modo d'uso standard è il backend, che non termina mai (Marco, 2026-12-28): il tempo da prendere è quello
+  dell'ultimo passo di calcolo utile. Il protocollo `DIE` (avvisi, `PELCR_DIE_*`) è solo del modo local; nel
+  backend la fine del termine la riconosce il frontend con i debiti. `channel.c`: il gateway segna l'arrivo
+  delle prime azioni del termine, ogni rank la fine della sua ultima iterazione che ha elaborato azioni e il
+  tempo di quelle iterazioni; a fine termine il frontend stampa `useful time` (l'ultimo passo utile meno l'inizio,
+  con il tempo occupato per rank medio e massimo), il backend `term useful time`. Orologio: l'ora del giorno,
+  la stessa per i rank di una macchina. `prova-hold.sh` mette `useful time` nella colonna `work_end_s` e il
+  tempo occupato medio in `busy_s` delle righe fsink, con una tabella in fondo al riepilogo. Nel cloud, dd5 con
+  hold a NP 4: useful 1,240 s, termine nel frontend 1,25 s, occupato per rank 0,51 s in media.
+  `scripts/test_classes.sh` con `PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 1, stress a NP 4): 0 FAIL.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 

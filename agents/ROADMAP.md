@@ -23,10 +23,14 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       circa 18 %, statistiche su file 8 %.
 - [x] iulia, dd7 con e senza le scritture delle statistiche (2026-12-28, MEMORY): −6 % a 1 rank, nulla oltre
       64; il tempo non inattivo resta circa 63 s per rank da 16 a 256 rank.
-- [ ] iulia, dd7 con `PELCR_DIE_HOLDOFF` (1 ms e 10 ms) e confronto local/fsink:
+- [ ] iulia, dd7 con le opzioni del protocollo di terminazione (patch 0004):
       `for np in 16 64 256; do FILE=dd7.plcr NP=$np REPS=2 MODES=local NOGATE=1 CONFIGS="hold|PELCR_HOLD=1
-      h1ms|PELCR_HOLD=1,PELCR_DIE_HOLDOFF=1000 h10ms|PELCR_HOLD=1,PELCR_DIE_HOLDOFF=10000" scripts/prova-hold.sh;
-      done`, poi `MODES="local fsink"` con `hold` a 64 e 256. Da guardare: `busy s`, `notices`, `rank0 s`.
+      h1ms|PELCR_HOLD=1,PELCR_DIE_HOLDOFF=1000 poll|PELCR_HOLD=1,PELCR_DIE_POLL=64
+      both|PELCR_HOLD=1,PELCR_DIE_HOLDOFF=1000,PELCR_DIE_POLL=64" scripts/prova-hold.sh; done`. Da guardare: `work
+      end` (il tempo vero), `busy s`, `notices`, `recv s`, `iterations`. Confronto local/fsink con `hold` a 64 e 256.
+- [ ] Il riferimento è il backend (modo standard, non termina mai): dd7 in fsink a NP 1, 16, 64, 256 con il tempo
+      utile (`useful s` nel riepilogo di `prova-hold.sh`), `FILE=dd7.plcr NP=$np REPS=2 MODES=fsink NOGATE=1
+      CONFIGS="hold|PELCR_HOLD=1"`. Lo speedup si calcola su `useful s`.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
