@@ -531,6 +531,25 @@ Dove stanno le cose:
   tempo occupato medio in `busy_s` delle righe fsink, con una tabella in fondo al riepilogo. Nel cloud, dd5 con
   hold a NP 4: useful 1,240 s, termine nel frontend 1,25 s, occupato per rank 0,51 s in media.
   `scripts/test_classes.sh` con `PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 1, stress a NP 4): 0 FAIL.
+- dd7 con hold nel backend su iulia (fsink, 2 run per NP, 354 famiglie; riportato da Marco 2026-12-29, con la
+  patch 0004): tempo utile 284,5 s a NP 1, 408,6 a 16, 329,4 a 64, 316,8 a 256 (termine nel frontend uguale entro
+  0,3 s); occupato per rank 239,5, 74,9, 25,2, 7,0 s. Non è il protocollo di terminazione del local, che il
+  backend non usa. A 1 rank il backend è più lento del local (284,5 contro 229 s) e passa 45 s fuori dalle
+  iterazioni utili (canale col frontend, iterazioni senza azioni).
+- Lettura (Claude, 2026-12-29): a 256 rank si usano 1.792 dei circa 81.000 secondi-rank disponibili: i rank
+  aspettano. Con hold le azioni pronte sono poche centinaia (290 in media a 1 rank su dd7), quindi il calcolo ha
+  una profondità dell'ordine di qualche milione di passi (640 M / 290); se i passi della catena critica passano
+  da un rank all'altro, ognuno costa la latenza di un salto invece di 0,35 µs: 317 s su circa 2,5 M passi sono
+  circa 130 µs per salto. Fonti di latenza nel ciclo del backend: la pausa `usleep(20)` quando un rank non ha
+  niente (in pratica qualche decina di µs in più); gli archi trattenuti spediti da `HoldFlush` restavano nei
+  buffer per tutta quella pausa (difetto); i lotti fino a `CHECKTICKS` = 1000 azioni fra due ricezioni. Il local
+  non fa pause: a 16 rank 171 s contro 408 del backend.
+- Patch 0005 (`channel.c`, `combustion.c`, 2026-12-29): nel backend gli archi spediti da `HoldFlush` partono
+  subito (correzione, sempre attiva); `PELCR_SERVE_SLEEP=us` (default 20, 0 = mai pausa); `PELCR_BATCH=n` (default
+  1000: azioni fra due ricezioni, anche nel local). Nel cloud, dd5 con hold in fsink (indicativo: 2 core): a NP 4
+  tempo utile 1,23 s, 0,58 con `PELCR_SERVE_SLEEP=0`, 1,12 con `PELCR_BATCH=64`; a NP 1 0,61, 0,54 e 0,49 s;
+  sempre 134 famiglie e nessun errore del protocollo. `scripts/test_classes.sh` con `PELCR_SERVE_SLEEP=0
+  PELCR_BATCH=64 PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 

@@ -1024,7 +1024,12 @@ serve_poll(void) {
 
 void
 ServeLoop(int port) {
+	const char *v = getenv("PELCR_SERVE_SLEEP");
+	int serve_sleep = (v != NULL) ? atoi(v) : 20; /* microseconds of pause when a rank has nothing to do */
+
 	principal_rank = -1; /* the root of a term is in its frontend */
+	if ((rank == CH_GATEWAY) && (serve_sleep != 20))
+		printf("(%d) backend: a rank with nothing to do pauses %d us (PELCR_SERVE_SLEEP)\n", rank, serve_sleep);
 	OpenFileInitStruct();
 	CombustionSetup(); /* PELCR_AGG_*, PELCR_PLACE*: as in a plain run (they were not read in a backend) */
 	if ((rank == CH_GATEWAY) && (getenv("PELCR_FRONTEND_SINK") != NULL))
@@ -1052,8 +1057,12 @@ ServeLoop(int port) {
 
 			FunReceiveMessages();
 			FunInteraction();
-			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
+			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0)) {
 				HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
+				/* and they leave now: until 2026-12-29 they waited in the buffers through the pause below,
+				   and the ranks waiting for them with it (FunInteraction without actions only sends) */
+				FunInteraction();
+			}
 			if (processed_actions != before) { /* a useful step: its end, and its time */
 				t1 = serve_clock();
 				serve_busy += t1 - t0;
@@ -1063,8 +1072,8 @@ ServeLoop(int port) {
 		sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
 		if (rank == CH_GATEWAY)
 			ch_flush(0);
-		if ((pending_actions == 0) && (local_pending == 0))
-			usleep(20); /* nothing to do: do not burn the core */
+		if ((pending_actions == 0) && (local_pending == 0) && (serve_sleep > 0))
+			usleep(serve_sleep); /* nothing to do: do not burn the core (PELCR_SERVE_SLEEP, 0 = never) */
 	}
 }
 

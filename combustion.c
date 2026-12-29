@@ -43,6 +43,10 @@
    if no local work is left; PELCR_AGG_TICK sets the initial timeout (TICK), PELCR_AGG_TICK_PER_RANK=1
    multiplies it by the number of the other ranks. */
 static int agg_scan = 16, agg_flush = 1, agg_count = 0;
+/* PELCR_BATCH (default CHECKTICKS, 1000): the actions processed by one call of FunInteraction before the process
+   looks again for messages (2026-12-29: with hold the ready actions are a few hundred, and a message waits for
+   the batch of the process that receives it). */
+static int check_ticks = CHECKTICKS;
 
 #define DIE_NOTICE_ACTIVE 0
 #define DIE_NOTICE_IDLE 1
@@ -1475,7 +1479,7 @@ FunInteraction() {
 	if (die_stop) /* stopped by -fires: nothing is processed any more, the buffers are still sent below */
 		DropPendingMessages();
 
-	while ((pending_actions > 0) && (batch_processed_actions < CHECKTICKS)) {
+	while ((pending_actions > 0) && (batch_processed_actions < check_ticks)) {
 
 		lidle = idle;
 		idle += loops - 1;
@@ -1756,6 +1760,10 @@ AggregationSetup(void) {
 	for (h = 0; h < size; h++)
 		maxTick[h] = t;
 	agg_count = 0;
+	if ((v = getenv("PELCR_BATCH")) != NULL && atoi(v) > 0)
+		check_ticks = atoi(v);
+	if ((rank == 0) && (check_ticks != CHECKTICKS))
+		printf("(0) at most %d actions between two looks for messages (PELCR_BATCH)\n", check_ticks);
 	if (rank == 0 && (agg_scan != 16 || agg_flush != 1 || t != TICK))
 		printf("(0) aggregation: timeouts checked every %d actions, initial timeout %d, buffers sent at the end "
 		       "of a batch %s\n", agg_scan, t, agg_flush ? "always" : "only without local work");
