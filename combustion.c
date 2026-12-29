@@ -1868,6 +1868,16 @@ AggregationSetup(void) {
 	for (h = 0; h < size; h++)
 		maxTick[h] = t;
 	agg_count = 0;
+	/* PELCR_AGG_WINDOW=n (default AGGREGATIONWINDOW): a buffer toward a process leaves as soon as it holds n
+	   messages; 1 sends every message at once, through the same MPI_Bsend (2026-12-30: at 127 ranks a hop of
+	   the critical chain waits about half a batch in the buffer, and the packets already hold one or two
+	   messages).  To decide whether the aggregation is worth keeping. */
+	if ((v = getenv("PELCR_AGG_WINDOW")) != NULL && atoi(v) > 0) {
+		for (h = 0; h < size; h++)
+			aggregationWindow[h] = atoi(v);
+		if (rank == 0)
+			printf("(0) a buffer leaves with %d messages (PELCR_AGG_WINDOW)\n", atoi(v));
+	}
 	if ((v = getenv("PELCR_BATCH")) != NULL && atoi(v) > 0)
 		check_ticks = atoi(v);
 	latency_on = ((v = getenv("PELCR_LATENCY")) != NULL) && (atoi(v) != 0);

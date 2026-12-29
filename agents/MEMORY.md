@@ -638,6 +638,28 @@ Dove stanno le cose:
   rank stesso da 119 a 26,5 µs e il tempo da 1,03 a 0,74 s; 134 famiglie, nessun nodo caldo rimasto. Può
   allungare i lotti e ritardare la ricezione: da provare anche con `PELCR_BATCH=64`. `scripts/test_classes.sh` con
   `PELCR_LOCAL_NOW=1 PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
+- dd7 con hold nel backend su iulia con la patch 0008 (2026-12-30, 1 run, legati ai core e con i flag di vader),
+  tempo utile: NP 64 spin 120,2 s, `PELCR_LOCAL_NOW=1` 120,0, con anche `PELCR_BATCH=64` 120,1; NP 127 120,5, 109,5,
+  102,6. Il record resta 97,3 s (spin a NP 127, batteria 0006, senza i flag di vader): stesso software, 24 % di
+  differenza fra due run singoli; il tempo occupato per rank a NP 127 è 8,9 s con i flag e 6,6 senza. Latenze a
+  NP 64 (µs, EOTADD da altri rank: buffer / viaggio / coda; poi i messaggi al rank stesso): spin 4,9/11,2/4,3, 26,0;
+  lnow 8,1/14,5/4,7, 15,4; lnowb64 7,2/12,9/4,8, 16,7. `PELCR_LOCAL_NOW` dimezza l'attesa locale ma allunga i lotti:
+  buffer e viaggio dei messaggi remoti crescono e a NP 64 il guadagno si annulla.
+- Lettura (Claude, 2026-12-30): buffer, viaggio e coda di un salto dipendono tutti dalla durata di un lotto di
+  FunInteraction. Un messaggio parte a fine lotto (circa mezzo lotto di chi manda), chi lo riceve lo vede solo
+  fra un lotto e l'altro (circa mezzo lotto più MPI), poi ci sono le azioni davanti in coda. Un lotto è di circa
+  10 azioni da circa 1,4 µs l'una in parallelo (15 s occupati per rank a NP 64 su circa 11 M azioni, contro
+  0,33 µs a 1 rank). Il limite di 64 azioni non tocca lotti di 10; servono invio immediato (`PELCR_AGG_TICK=1
+  PELCR_AGG_SCAN=1`) e ricezione più frequente (`PELCR_BATCH` piccolo).
+- Aggregazione (Marco, 2026-12-30): se si decide di non aggregare, l'impianto va tolto e i messaggi spediti subito.
+  `PELCR_AGG_WINDOW=n` (patch 0009, default 45 = `AGGREGATIONWINDOW`): un buffer verso un rank parte con n
+  messaggi; 1 spedisce ogni messaggio da solo con lo stesso `MPI_Bsend`, per decidere con una misura. Nel cloud,
+  dd5 con hold: messaggi per pacchetto 4,4 a NP 4 e 2,8 a NP 8 con l'aggregazione (1,7 su iulia a 64 e 128 rank il
+  2026-12-19); con 1 il tratto "buffer" di un EOTADD scende da 8-10 a 0,1 µs; 134 famiglie, 0 nodi caldi, nessun
+  errore di buffer MPI. Se vince su iulia fra 16 e 127 rank, si toglie l'impianto (timeout per destinazione,
+  `maxTick` adattivo, scansioni, svuotamento a fine lotto) e `push_now` spedisce direttamente.
+  `scripts/test_classes.sh` con `PELCR_AGG_WINDOW=1 PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e
+  8): 45 test, 0 FAIL.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 

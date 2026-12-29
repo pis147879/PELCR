@@ -39,12 +39,12 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       piazzamento semplici non cambiano la quota.
 - [x] iulia, dove va il tempo di un salto (patch 0007, 2026-12-29, MEMORY): senza pausa a NP 64 un EOTADD da un
       altro rank costa circa 21 µs (viaggio 11,5), un messaggio al rank stesso aspetta 27 µs.
-- [ ] iulia, messaggi al rank stesso subito in coda e flag di vader (patch 0008), NP 64 e 127: `FILE=dd7.plcr
-      NP=$np REPS=1 MODES=fsink NOGATE=1 MPIRUNFLAGS="--bind-to core --map-by core --mca btl_vader_eager_limit 65536
-      --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912 --mca btl_vader_free_list_max
-      65536" CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LATENCY=1
-      lnow|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LOCAL_NOW=1,PELCR_LATENCY=1
-      lnowb64|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LOCAL_NOW=1,PELCR_BATCH=64,PELCR_LATENCY=1" scripts/prova-hold.sh`.
+- [x] iulia, messaggi al rank stesso subito in coda e flag di vader (patch 0008, 2026-12-30, MEMORY): NP 127 con
+      `PELCR_LOCAL_NOW=1 PELCR_BATCH=64` 102,6 s contro 120,5 di spin nello stesso giro; a NP 64 tutte 120 s.
+- [ ] iulia, NP 127: spin con e senza flag di vader (3 run ciascuno: quanto è rumore il 97,3 contro 120,5), poi
+      `lnowb64`, `agg1` (`PELCR_AGG_WINDOW=1`), `agg1b16` (con `PELCR_BATCH=16`), `agg1nolocal` (senza
+      `PELCR_LOCAL_NOW`), 2 run ciascuna, con `PELCR_LATENCY=1`. Poi a NP 16 e 64. Se `PELCR_AGG_WINDOW=1` vince,
+      togliere l'impianto dell'aggregazione.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
