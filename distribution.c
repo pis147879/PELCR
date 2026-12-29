@@ -889,6 +889,30 @@ push_now(struct messaggio *m) {
 		              buf_flush()
 		**********************/
 
+		/* PELCR_LOCAL_NOW=1 (2026-12-29, off by default): the message enters the queue of the actions at once,
+		   in the same order, instead of waiting in buf[rank] until the next FunReceiveMessages.  dd7 with hold
+		   at 64 ranks on iulia: a message to the process itself waited 27 us, about the cost of a level of the
+		   critical chain, of which about half the levels stay on a rank. */
+		{
+			static int local_now = -1;
+
+			if (local_now < 0) {
+				const char *e = getenv("PELCR_LOCAL_NOW");
+
+				local_now = (e != NULL) && (atoi(e) != 0);
+				if (local_now && (rank == 0))
+					printf("(0) messages to the process itself enter the queue at once (PELCR_LOCAL_NOW)\n");
+			}
+			if (local_now) {
+				buf_flush();
+#ifdef WITHTHREAD
+				if (THREAD)
+					pthread_mutex_unlock(&mutex);
+#endif
+				return;
+			}
+		}
+
 		if (local_pending == MAXAWIN) {
 #ifdef _DEBUG
 			DEBUG_DISTRIBUTION {

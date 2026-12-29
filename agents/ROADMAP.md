@@ -32,18 +32,19 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       (MEMORY): 284,5 s a NP 1, 408,6 a 16, 329,4 a 64, 316,8 a 256. Lo speedup si calcola su `useful s`.
 - [x] iulia, latenza nel ciclo del backend (patch 0005, 2026-12-29, MEMORY): senza pausa dd7 da 398,7 a 206,2 s a
       NP 16 e da 325,1 a 183,8 a NP 64; il lotto più corto non aiuta.
-- [ ] iulia, pausa adattiva (patch 0006), backend: per NP in 1 16 64 127 con `MPIRUNFLAGS="--bind-to core
-      --map-by core"`, e 256 senza: `CONFIGS="hold|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0
-      w200|PELCR_HOLD=1,PELCR_SERVE_SPIN=200 w2000|PELCR_HOLD=1,PELCR_SERVE_SPIN=2000"`, `MODES=fsink REPS=1`. Poi la
-      migliore nel local (dove non c'è pausa) e con 2-3 ripetizioni.
+- [x] iulia, pausa adattiva (patch 0006, 2026-12-29, MEMORY): senza pausa dd7 97,3 s a NP 127 (2,9 volte il
+      backend a 1 rank); w2000 come spin, w200 no; a 256 rank (SMT) si perde metà del guadagno.
 - [x] Profondità e salti della catena critica (cloud, 2026-12-29, MEMORY): dd7 con hold ha un parallelismo medio
       di circa 120; metà dei livelli della catena critica cambia rank, quasi sempre con un EOTADD; le regole di
       piazzamento semplici non cambiano la quota.
-- [ ] iulia, dove va il tempo di un salto (patch 0007): `FILE=dd7.plcr NP=64 REPS=1 MODES=fsink NOGATE=1
-      MPIRUNFLAGS="--bind-to core --map-by core" CONFIGS="lat|PELCR_HOLD=1,PELCR_LATENCY=1
-      latspin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LATENCY=1" scripts/prova-hold.sh`, poi NP 16. Se domina la coda:
-      pacchetti più piccoli o precedenza a chi continua una catena (senza rompere l'ordine fra due rank); se domina
-      il viaggio: meno salti (località) o meno attesa del ricevente; se domina il buffer: spedire prima.
+- [x] iulia, dove va il tempo di un salto (patch 0007, 2026-12-29, MEMORY): senza pausa a NP 64 un EOTADD da un
+      altro rank costa circa 21 µs (viaggio 11,5), un messaggio al rank stesso aspetta 27 µs.
+- [ ] iulia, messaggi al rank stesso subito in coda e flag di vader (patch 0008), NP 64 e 127: `FILE=dd7.plcr
+      NP=$np REPS=1 MODES=fsink NOGATE=1 MPIRUNFLAGS="--bind-to core --map-by core --mca btl_vader_eager_limit 65536
+      --mca btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912 --mca btl_vader_free_list_max
+      65536" CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LATENCY=1
+      lnow|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LOCAL_NOW=1,PELCR_LATENCY=1
+      lnowb64|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LOCAL_NOW=1,PELCR_BATCH=64,PELCR_LATENCY=1" scripts/prova-hold.sh`.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in

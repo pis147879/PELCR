@@ -608,6 +608,36 @@ Dove stanno le cose:
   trattenuto, 11 nel buffer, 88 in viaggio, 47 in coda con la pausa; 10, 57 e 39 senza pausa.
   `scripts/test_classes.sh` con `PELCR_HOLD=1` dopo la modifica (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4
   e 8): 45 test, 0 FAIL.
+- dd7 con hold nel backend su iulia con la patch 0006 (2026-12-29, 1 run, tempo utile in s; `MPIRUNFLAGS="--bind-to
+  core --map-by core"` tranne a 256, quindi senza i flag di vader di `Makefile.iulia`):
+
+  | NP | pausa 20 µs | spin | w200 | w2000 |
+  |---|---:|---:|---:|---:|
+  | 1 | 283,4 | 284,8 | 281,7 | 284,4 |
+  | 16 | 356,2 | 142,6 | 205,6 | 156,6 |
+  | 64 | 286,5 | 122,4 | 185,7 | 110,9 |
+  | 127 | 291,9 | 97,3 | 221,6 | 103,7 |
+  | 256 (due rank per core) | 301,8 | 238,8 | 289,1 | 231,7 |
+
+  A NP 127 senza pausa 97,3 s: 2,9 volte il backend a 1 rank, 2,2 volte il local sequenziale (216 s). Una finestra
+  di 200 µs non basta, 2.000 µs vale quanto nessuna pausa. Sempre 354 famiglie e nessun errore del protocollo.
+- `PELCR_LATENCY=1` su iulia (2026-12-29, NP 64 e 16, stessi flag): un EOTADD da un altro rank a NP 64 è trattenuto
+  0,1 µs, 9,1 nel buffer, 52,2 in viaggio, 9,9 in coda con la pausa (299 s); 0,1, 4,9, 11,5 e 4,4 senza pausa
+  (119 s). Gli altri messaggi da altri rank 13,6/10,8/54,7/12,4 e 8,4/6,6/14,3/5,6; quelli al rank stesso aspettano
+  41,4 e 27,1 µs. A NP 16 senza pausa: EOTADD 1,8/8,2/30,9/6,9, al rank stesso 45,5. Senza pausa un livello della
+  catena critica costa circa 20 µs (119 s su circa 6 M livelli): pesano il viaggio e l'attesa dei messaggi al rank
+  stesso, che restano in `buf[rank]` fino al `FunReceiveMessages` successivo.
+- Attenzione a `MPIRUNFLAGS`: sostituisce quello di `Makefile.iulia` (`--use-hwthread-cpus --map-by hwthread
+  --bind-to hwthread` più quattro flag di vader, fra cui `btl_vader_eager_limit 65536`). Con `--map-by hwthread`
+  due rank stanno su un core fisico già a NP 64; senza i flag di vader i pacchetti oltre 4 KB vanno in rendezvous.
+  Per NP fino a 127: `MPIRUNFLAGS="--bind-to core --map-by core --mca btl_vader_eager_limit 65536 --mca
+  btl_vader_max_send_size 65536 --mca btl_vader_segment_size 536870912 --mca btl_vader_free_list_max 65536"`.
+- `PELCR_LOCAL_NOW=1` (patch 0008, `distribution.c`, spento per default): un messaggio al rank stesso entra subito
+  nella coda delle azioni (`buf_flush`), nello stesso ordine, invece di aspettare il `FunReceiveMessages`
+  successivo. Nel cloud, dd5 con hold a NP 1: stesse composizioni (1.068.759); a NP 4 l'attesa dei messaggi al
+  rank stesso da 119 a 26,5 µs e il tempo da 1,03 a 0,74 s; 134 famiglie, nessun nodo caldo rimasto. Può
+  allungare i lotti e ritardare la ricezione: da provare anche con `PELCR_BATCH=64`. `scripts/test_classes.sh` con
+  `PELCR_LOCAL_NOW=1 PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 
