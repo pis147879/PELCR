@@ -1026,10 +1026,17 @@ void
 ServeLoop(int port) {
 	const char *v = getenv("PELCR_SERVE_SLEEP");
 	int serve_sleep = (v != NULL) ? atoi(v) : 20; /* microseconds of pause when a rank has nothing to do */
+	/* PELCR_SERVE_SPIN=us (default 0): after its last useful step a rank goes on looking for messages without
+	   pausing for that long, then pauses as above (2026-12-29: on dd7 with hold, no pause at all halves the time
+	   at 16 and 64 ranks; a window keeps the gain on the short gaps of the critical path without holding a core
+	   through the long ones, when the ranks are more than the cores) */
+	double serve_spin = ((v = getenv("PELCR_SERVE_SPIN")) != NULL && atof(v) > 0.0) ? 1e-6 * atof(v) : 0.0;
+	double last_activity = 0.0;
 
 	principal_rank = -1; /* the root of a term is in its frontend */
-	if ((rank == CH_GATEWAY) && (serve_sleep != 20))
-		printf("(%d) backend: a rank with nothing to do pauses %d us (PELCR_SERVE_SLEEP)\n", rank, serve_sleep);
+	if ((rank == CH_GATEWAY) && ((serve_sleep != 20) || (serve_spin > 0.0)))
+		printf("(%d) backend: a rank with nothing to do pauses %d us (PELCR_SERVE_SLEEP), %.0f us after its last useful "
+		       "step (PELCR_SERVE_SPIN)\n", rank, serve_sleep, 1e6 * serve_spin);
 	OpenFileInitStruct();
 	CombustionSetup(); /* PELCR_AGG_*, PELCR_PLACE*: as in a plain run (they were not read in a backend) */
 	if ((rank == CH_GATEWAY) && (getenv("PELCR_FRONTEND_SINK") != NULL))
@@ -1066,13 +1073,14 @@ ServeLoop(int port) {
 			if (processed_actions != before) { /* a useful step: its end, and its time */
 				t1 = serve_clock();
 				serve_busy += t1 - t0;
-				serve_last_work = t1;
+				serve_last_work = last_activity = t1;
 			}
 		}
 		sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
 		if (rank == CH_GATEWAY)
 			ch_flush(0);
-		if ((pending_actions == 0) && (local_pending == 0) && (serve_sleep > 0))
+		if ((pending_actions == 0) && (local_pending == 0) && (serve_sleep > 0)
+		    && ((serve_spin <= 0.0) || (serve_clock() - last_activity > serve_spin)))
 			usleep(serve_sleep); /* nothing to do: do not burn the core (PELCR_SERVE_SLEEP, 0 = never) */
 	}
 }

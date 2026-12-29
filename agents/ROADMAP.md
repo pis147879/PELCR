@@ -30,10 +30,12 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       end` (il tempo vero), `busy s`, `notices`, `recv s`, `iterations`. Confronto local/fsink con `hold` a 64 e 256.
 - [x] Il riferimento è il backend (modo standard, non termina mai): dd7 in fsink con il tempo utile, 2026-12-29
       (MEMORY): 284,5 s a NP 1, 408,6 a 16, 329,4 a 64, 316,8 a 256. Lo speedup si calcola su `useful s`.
-- [ ] iulia, latenza nel ciclo del backend (patch 0005): `for np in 16 64; do FILE=dd7.plcr NP=$np REPS=1
-      MODES=fsink NOGATE=1 CONFIGS="hold|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0
-      b64|PELCR_HOLD=1,PELCR_BATCH=64 spinb64|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=64" scripts/prova-hold.sh;
-      done`; poi la migliore a NP 1 e 256. `PELCR_SERVE_SLEEP=0` vuole un core per processo (NP + 1 col frontend).
+- [x] iulia, latenza nel ciclo del backend (patch 0005, 2026-12-29, MEMORY): senza pausa dd7 da 398,7 a 206,2 s a
+      NP 16 e da 325,1 a 183,8 a NP 64; il lotto più corto non aiuta.
+- [ ] iulia, pausa adattiva (patch 0006), backend: per NP in 1 16 64 127 con `MPIRUNFLAGS="--bind-to core
+      --map-by core"`, e 256 senza: `CONFIGS="hold|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0
+      w200|PELCR_HOLD=1,PELCR_SERVE_SPIN=200 w2000|PELCR_HOLD=1,PELCR_SERVE_SPIN=2000"`, `MODES=fsink REPS=1`. Poi la
+      migliore nel local (dove non c'è pausa) e con 2-3 ripetizioni.
 - [ ] Se la latenza resta il limite: tenere sullo stesso rank le catene critiche (il residuo che chiude un
       seminodo), o allargare il lavoro pronto senza perdere ciò che hold guadagna.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza

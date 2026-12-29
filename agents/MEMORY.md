@@ -550,6 +550,22 @@ Dove stanno le cose:
   tempo utile 1,23 s, 0,58 con `PELCR_SERVE_SLEEP=0`, 1,12 con `PELCR_BATCH=64`; a NP 1 0,61, 0,54 e 0,49 s;
   sempre 134 famiglie e nessun errore del protocollo. `scripts/test_classes.sh` con `PELCR_SERVE_SLEEP=0
   PELCR_BATCH=64 PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
+- iulia (Marco, 2026-12-29): 2 socket × 64 core fisici, 2 thread per core, 256 CPU logiche. A NP 256 (più il
+  frontend) due rank dividono un core: il local e il backend danno lo stesso tempo (317 s). Senza pausa
+  (`PELCR_SERVE_SLEEP=0`) al più NP 127 più il frontend, con i rank legati ai core (`--bind-to core --map-by
+  core`; a NP 64 stanno tutti su un socket). La scala si misura fino a 128 core fisici; 256 è un punto con SMT.
+- dd7 con hold nel backend su iulia con la patch 0005 (Marco, 2026-12-29, 1 run per configurazione, tempo utile):
+  NP 16: 398,7 s con la pausa di 20 µs, 206,2 senza pausa (`PELCR_SERVE_SLEEP=0`), 394,5 con `PELCR_BATCH=64`,
+  200,7 con entrambe; NP 64: 325,1, 183,8, 306,9, 192,0. La causa principale era la pausa, non il lotto da 1000
+  azioni; la correzione di `HoldFlush` da sola vale poco (408,6 → 398,7 e 329,4 → 325,1). Con 183,8 s a NP 64 lo
+  speedup è circa 1,2 sul local sequenziale (216-229 s) e 1,55 sul backend a 1 rank (284,5): resta circa 70 µs di
+  latenza per passo della catena critica, se la stima della profondità regge.
+- Pausa adattiva (2026-12-29, patch 0006): `PELCR_SERVE_SPIN=us` (default 0): dopo il suo ultimo passo utile un rank
+  non si ferma per quel tempo, poi fa la pausa di `PELCR_SERVE_SLEEP`. Su Linux `usleep(1)`, `usleep(5)` e
+  `usleep(20)` durano quasi uguale (il margine dei timer è 50 µs per default), quindi provare pause di 1, 5 e 20 µs
+  dice poco: si confrontano finestre senza pausa. Nel cloud (dd5, NP 4, 2 core, indicativo): 1,09 s con la pausa,
+  0,71 senza, 1,09 con una finestra di 100 µs, 0,64 con 1.000 µs; 134 famiglie. `scripts/test_classes.sh` con
+  `PELCR_SERVE_SPIN=1000 PELCR_HOLD=1` (A e B a NP 2 e 4, REV 1, stress a NP 4): 43 test, 0 FAIL.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 
