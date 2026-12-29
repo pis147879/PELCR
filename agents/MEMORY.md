@@ -566,6 +566,48 @@ Dove stanno le cose:
   dice poco: si confrontano finestre senza pausa. Nel cloud (dd5, NP 4, 2 core, indicativo): 1,09 s con la pausa,
   0,71 senza, 1,09 con una finestra di 100 µs, 0,64 con 1.000 µs; 134 famiglie. `scripts/test_classes.sh` con
   `PELCR_SERVE_SPIN=1000 PELCR_HOLD=1` (A e B a NP 2 e 4, REV 1, stress a NP 4): 43 test, 0 FAIL.
+- Profondità del calcolo (cloud, 1 rank, 2026-12-29; copia strumentata non nel repo: ogni arco e messaggio porta il
+  livello, 1 + il massimo dei livelli dei due archi composti; profondità = livello massimo, parallelismo medio =
+  azioni / profondità):
+
+  | termine | configurazione | azioni | profondità | parallelismo medio |
+  |---|---|---:|---:|---:|
+  | dd4 | REV 0 | 7.786.717 | 2.434 | 3.199 |
+  | dd4 | REV 1 | 508.765 | 1.138 | 447 |
+  | dd4 | REV 1, hold | 69.138 | 1.085 | 64 |
+  | dd5 | REV 1 | 87.391.203 | 16.231 | 5.384 |
+  | dd5 | REV 1, hold | 1.325.508 | 15.720 | 84 |
+  | dd6 | REV 1, hold | 27.115.116 | 280.069 | 97 |
+
+  Hold toglie il lavoro fuori dalla catena critica ma non la accorcia; ADDREV la dimezza (dd4). Per dd7 con hold,
+  estrapolando (profondità ×14,5 e ×17,8 da dd4 a dd6), circa 6 M livelli e circa 700 M azioni: parallelismo
+  medio circa 120, che è il tetto dello speedup. Con 183,8 s a NP 64 (senza pausa) ogni livello costa circa 31 µs,
+  contro 0,33 µs per azione a 1 rank: il tempo minimo con latenza nulla sarebbe circa 2 s. Stima dell'attesa per
+  livello: la coda per rank (circa 10 azioni) per il costo di un'azione in parallelo (circa 2,3 µs a NP 64, dal
+  tempo occupato del backend) fa circa 23 µs, quasi tutto il costo del livello.
+- Salti di rank sulla catena critica (cloud, dd5 con hold, stessa copia strumentata: ogni arco porta anche quanti
+  livelli della sua catena hanno cambiato rank, per tipo di messaggio): la catena più lunga ha 15.720 livelli a
+  ogni NP; cambiano rank il 32 % dei livelli a NP 2, il 48 % a NP 4, il 51 % a NP 8; di questi circa il 78 % sono
+  EOTADD (il residuo che chiude un seminodo), il resto ADD, nessun ADDREV né EOT da solo. Mettere il nodo nuovo sul
+  rank della sorgente il cui residuo sarà solo (o dell'altra) non cambia la quota (48-52 %); tenerlo sempre qui
+  porta tutto il lavoro su un rank. Un nodo manda residui alle sorgenti dei suoi due lati: se stanno su rank
+  diversi, uno dei due salti è inevitabile.
+- Costo in istruzioni del parallelo (callgrind, dd5 con hold, local): 3,38 G istruzioni a 1 rank, 4,86 G in
+  tutto a 4 rank (+44 %), per le stesse azioni: ricezione (`FunReceiveMessages` e Open MPI), `PollDieMessages`
+  (un `MPI_Iprobe` per iterazione, 300 M), impacchettamento, `StoreBookedAddress` e la tabella delle prenotazioni.
+  Il rallentamento per azione misurato in parallelo (molto più del 44 %) non è nelle istruzioni: è attesa e
+  latenza.
+- `PELCR_LATENCY=1` (patch 0007, 2026-12-29, spento per default): ogni messaggio porta l'ora in cui è stato fatto
+  (`PushMessage`), è entrato in un buffer (`push_now`) ed è partito (`MPI_Bsend`, in tutti e tre i punti); chi lo
+  riceve segna l'arrivo e, quando lo elabora, somma quattro tratti: trattenuto da hold, nel buffer, in viaggio (MPI
+  e il ricevente che non guarda), in coda. Separatamente per EOTADD (la catena critica) e per gli altri messaggi
+  da altri rank; per quelli al processo stesso l'attesa intera (sul rank 0 include il flusso iniziale del
+  termine). Stampa per rank nel local, somma dei rank nel backend (il frontend stampa `backend latency`, e
+  `prova-hold.sh` le riporta in fondo al riepilogo). `struct messaggio` ha 12 byte in più sul filo (tre orari)
+  anche quando è spento. Nel cloud (dd5 con hold, NP 4 su 2 core, indicativo) un EOTADD da un altro rank: 0,1 µs
+  trattenuto, 11 nel buffer, 88 in viaggio, 47 in coda con la pausa; 10, 57 e 39 senza pausa.
+  `scripts/test_classes.sh` con `PELCR_HOLD=1` dopo la modifica (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4
+  e 8): 45 test, 0 FAIL.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 

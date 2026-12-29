@@ -69,6 +69,10 @@ struct messaggio {
 	edge vsource;              /* the structure storing the "source" of the edge carried by the message*/
 	edge vtarget;              /* the structure storing the "target" of the edge carried by the message*/
 
+	/* PELCR_LATENCY (2026-12-29): times of day in microseconds, modulo 2^32, when the message was made
+	   (PushMessage), entered an outgoing buffer (push_now) and left with MPI_Bsend; they travel with it */
+	unsigned int lat_made, lat_out, lat_sent;
+
 	/* side effects (only in the messages whose weight has an external letter, h/message.h) */
 	int funWhich;     /* this message carries a functional symbol: this is symbol table entry */
 	int funWait;      /* the function is in the stack with a certain number of arguments */
@@ -89,6 +93,7 @@ struct messaggio {
 	   in wlong; a message owns wlong until it is sent, packed or processed */
 	weight *wlong;
 	mwbuf weight;
+	unsigned int lat_recv; /* PELCR_LATENCY: received (FunReceiveMessages); it does not travel */
 };
 
 struct mbuffer {
@@ -107,6 +112,14 @@ struct mbuffer {
 void ComputeResult();
 void CombustionSetup(void); /* the settings of aggregation and placement (also in a backend) */
 void PrintResult();
+
+/* PELCR_LATENCY=1 (combustion.c): where the time of a message goes, from PushMessage to its processing */
+#define LATENCY_COUNTERS 12
+extern int latency_on;
+unsigned int LatencyNow(void);
+void LatencySent(char *packet, int records);  /* the records of a packet about to leave (MPI_Bsend) */
+void LatencyCounters(long *c);                /* the sums of this rank (LATENCY_COUNTERS), then zero */
+void LatencyPrint(const char *who, const long *c);
 
 int BDumpS(struct mbuffer *);
 int BDump(struct mbuffer *);

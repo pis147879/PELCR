@@ -879,6 +879,7 @@ serve_counters(long *c) {
 	c[27] = (long)(serve_busy * 1e6);      /* summed over the ranks */
 	c[28] = c[27];                         /* the largest over the ranks */
 	serve_last_work = serve_busy = 0.0;
+	LatencyCounters(c + 29);               /* PELCR_LATENCY: summed over the ranks */
 	eot_alone = eot_with_edge = 0;
 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
 	addrev_compositions = failed_compositions = 0;
@@ -891,7 +892,7 @@ serve_counters(long *c) {
 	table_init(BookTable[size]);
 }
 
-#define SERVE_COUNTERS 29
+#define SERVE_COUNTERS (29 + LATENCY_COUNTERS)
 
 static void
 serve_term_end(void) {
@@ -1225,6 +1226,12 @@ frontend_term(void) {
 	printf("(%d) useful time         :  %.3f s (backend: from the first actions of the term to its last useful step; busy per "
 	       "rank %.3f s on average, %.3f s at most)\n", rank, 1e-6 * backend_counters[26], 1e-6 * backend_counters[27],
 	       1e-6 * backend_counters[28]);
+	{
+		char who[32];
+
+		snprintf(who, sizeof(who), "(%d) backend", rank);
+		LatencyPrint(who, backend_counters + 29);
+	}
 	printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 	printf("(%d) cold nodes          :  %ld\n", rank, cold_nodes);
 	printf("(%d) edge compositions   :  %ld (backend)\n", rank, backend_counters[0]);

@@ -251,6 +251,14 @@ done
 		[ -s "$OUT/.sel" ] || continue
 		printf '%-10s %4s %12s %10s %9s\n' "$label" "$(wc -l < "$OUT/.sel")" "$(med 31)" "$(med 20)" "$(med 28)"
 	done
+	# PELCR_LATENCY=1: where the time of a message goes (the first fsink run of each configuration)
+	for cfg in $CONFIGS; do
+		label=${cfg%%|*}
+		l=$(awk -F, -v l="$label" '$1 == l && $2 == "fsink" && $5 != "gate" { print $NF; exit }' "$CSV")
+		[ -n "$l" ] && [ -f "$l" ] && grep -q 'backend latency' "$l" || continue
+		echo "$label:"
+		grep 'backend latency' "$l" | sed 's/^([0-9]*) backend /  /'
+	done
 	rm -f "$OUT/.sel"
 	echo
 	echo "Checks: families the same in every run; fsink: no hot node left, no fault of the protocol; the failed"

@@ -36,8 +36,14 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       --map-by core"`, e 256 senza: `CONFIGS="hold|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0
       w200|PELCR_HOLD=1,PELCR_SERVE_SPIN=200 w2000|PELCR_HOLD=1,PELCR_SERVE_SPIN=2000"`, `MODES=fsink REPS=1`. Poi la
       migliore nel local (dove non c'è pausa) e con 2-3 ripetizioni.
-- [ ] Se la latenza resta il limite: tenere sullo stesso rank le catene critiche (il residuo che chiude un
-      seminodo), o allargare il lavoro pronto senza perdere ciò che hold guadagna.
+- [x] Profondità e salti della catena critica (cloud, 2026-12-29, MEMORY): dd7 con hold ha un parallelismo medio
+      di circa 120; metà dei livelli della catena critica cambia rank, quasi sempre con un EOTADD; le regole di
+      piazzamento semplici non cambiano la quota.
+- [ ] iulia, dove va il tempo di un salto (patch 0007): `FILE=dd7.plcr NP=64 REPS=1 MODES=fsink NOGATE=1
+      MPIRUNFLAGS="--bind-to core --map-by core" CONFIGS="lat|PELCR_HOLD=1,PELCR_LATENCY=1
+      latspin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_LATENCY=1" scripts/prova-hold.sh`, poi NP 16. Se domina la coda:
+      pacchetti più piccoli o precedenza a chi continua una catena (senza rompere l'ordine fra due rank); se domina
+      il viaggio: meno salti (località) o meno attesa del ricevente; se domina il buffer: spedire prima.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in

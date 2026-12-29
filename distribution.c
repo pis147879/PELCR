@@ -814,6 +814,9 @@ PushMessage(struct messaggio *m) {
 	long i;
 	struct messaggio held;
 
+	if (latency_on)
+		m->lat_made = LatencyNow(); /* PELCR_LATENCY */
+
 	if (!HoldOn()) {
 		push_now(m);
 		return;
@@ -861,6 +864,8 @@ push_now(struct messaggio *m) {
 
 	m->sender = rank;
 	OutCounter[dest]++;
+	if (latency_on)
+		m->lat_out = LatencyNow(); /* PELCR_LATENCY: it enters a buffer (or the local queue) */
 
 	/*
 	    if (dest!=rank)
@@ -941,6 +946,8 @@ push_now(struct messaggio *m) {
 			};
 #endif
 
+			if (latency_on)
+				LatencySent((char *)buf[dest], packet_action_count);
 			MPI_Bsend(buf[dest], nc, MPI_CHAR, dest, DATA_TAG, MPI_COMM_WORLD);
 
 			/*

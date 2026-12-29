@@ -35,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <time.h>
 /* Aggregation of the messages toward the other ranks (2026-12-19). The timeouts of the buffers are
    advanced and checked every agg_scan actions (PELCR_AGG_SCAN, default 16) instead of at every action:
@@ -43,6 +44,105 @@
    if no local work is left; PELCR_AGG_TICK sets the initial timeout (TICK), PELCR_AGG_TICK_PER_RANK=1
    multiplies it by the number of the other ranks. */
 static int agg_scan = 16, agg_flush = 1, agg_count = 0;
+/* PELCR_LATENCY=1 (2026-12-29, off by default): every message carries the times of day when it was made
+   (PushMessage), entered an outgoing buffer (push_now) and left (MPI_Bsend); the process that receives it notes
+   the arrival and, when it processes it, adds four stretches: kept by PELCR_HOLD, in the buffer, travelling
+   (MPI and the receiver not looking), waiting in the queue.  Separately for EOTADD, which carries the critical
+   chain (78 % of its crossings, dd5 with hold), and for the other messages from other ranks; for the messages
+   to the process itself the whole wait.  Microseconds of the time of day: the ranks of one machine share it. */
+int latency_on = 0;
+static double lat_sum[2][4], lat_local_sum = 0.0;
+static long lat_n[2], lat_local_n = 0;
+
+unsigned int
+LatencyNow(void) {
+	struct timeval tv;
+
+	gettimeofday(&tv, NULL);
+	return (unsigned int)((unsigned long long)tv.tv_sec * 1000000ULL + (unsigned long long)tv.tv_usec);
+}
+
+void
+LatencySent(char *packet, int records) {
+	unsigned int now = LatencyNow();
+	char *p = packet + sizeof(int); /* the count of the packet, then the records (MessagePack) */
+	int k, len;
+
+	for (k = 0; k < records; k++) {
+		memcpy(&len, p, sizeof(int));
+		memcpy(p + sizeof(int) + offsetof(struct messaggio, lat_sent), &now, sizeof(now));
+		p += len;
+	}
+}
+
+/* a stretch in microseconds, or -1 if it is not one (a message made without PushMessage, as the stream of a
+   term injected at the start) */
+static int
+lat_stretch(unsigned int from, unsigned int to) {
+	int d = (int)(to - from);
+
+	return ((d >= 0) && (d < 600000000)) ? d : -1;
+}
+
+static void
+LatencyProcessed(const struct messaggio *m) {
+	unsigned int now = LatencyNow();
+
+	if (m->sender == rank) {
+		int d = lat_stretch(m->lat_made, now);
+
+		if (d >= 0) {
+			lat_local_sum += d;
+			lat_local_n++;
+		}
+	} else {
+		int c = (m->tpy == EOTADD_TAG), d[4], j;
+
+		d[0] = lat_stretch(m->lat_made, m->lat_out);
+		d[1] = lat_stretch(m->lat_out, m->lat_sent);
+		d[2] = lat_stretch(m->lat_sent, m->lat_recv);
+		d[3] = lat_stretch(m->lat_recv, now);
+		if ((d[0] < 0) || (d[1] < 0) || (d[2] < 0) || (d[3] < 0))
+			return;
+		for (j = 0; j < 4; j++)
+			lat_sum[c][j] += d[j];
+		lat_n[c]++;
+	}
+}
+
+void
+LatencyCounters(long *c) {
+	int k, j;
+
+	for (k = 0; k < 2; k++) {
+		c[5 * k] = lat_n[k];
+		for (j = 0; j < 4; j++)
+			c[5 * k + 1 + j] = (long)lat_sum[k][j];
+		lat_n[k] = 0;
+		for (j = 0; j < 4; j++)
+			lat_sum[k][j] = 0.0;
+	}
+	c[10] = lat_local_n;
+	c[11] = (long)lat_local_sum;
+	lat_local_n = 0;
+	lat_local_sum = 0.0;
+}
+
+void
+LatencyPrint(const char *who, const long *c) {
+	int k;
+	const char *name[2] = {"other", "EOTADD"};
+
+	for (k = 1; k >= 0; k--)
+		if (c[5 * k] > 0)
+			printf("%s latency %-7s:  %ld messages from other ranks, mean us: kept %.1f, buffer %.1f, travel %.1f, "
+			       "queue %.1f\n", who, name[k], c[5 * k], (double)c[5 * k + 1] / c[5 * k], (double)c[5 * k + 2] / c[5 * k],
+			       (double)c[5 * k + 3] / c[5 * k], (double)c[5 * k + 4] / c[5 * k]);
+	if (c[10] > 0)
+		printf("%s latency local  :  %ld messages to the process itself, mean wait %.1f us\n", who, c[10],
+		       (double)c[11] / c[10]);
+}
+
 /* PELCR_BATCH (default CHECKTICKS, 1000): the actions processed by one call of FunInteraction before the process
    looks again for messages (2026-12-29: with hold the ready actions are a few hundred, and a message waits for
    the batch of the process that receives it). */
@@ -1409,6 +1509,8 @@ FunReceiveMessages() {
 				struct messaggio rm;
 
 				position = position + MessageUnpack(&rm, position);
+				if (latency_on)
+					rm.lat_recv = LatencyNow();
 				if (ChannelForward(&rm))
 					continue;
 #if MINPRIORITY > 1
@@ -1532,6 +1634,8 @@ FunInteraction() {
 			batch_processed_actions++;
 			TRACING fprintf(logfile, "(%d) POP(%d) \n", rank, schedule);
 			PopMessage(&msg, &incoming[schedule]);
+			if (latency_on)
+				LatencyProcessed(&msg);
 
 			TRACING {
 				char ws[MAXLENWEIGHT];
@@ -1682,6 +1786,8 @@ FunInteraction() {
 
 					/* tentative: force a receive step before starting a send */
 					/*FunReceiveMessages() ;*/
+					if (latency_on)
+						LatencySent((char *)buf[h], packet_action_count);
 					MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
 
 #ifdef _DEBUG
@@ -1728,6 +1834,8 @@ FunInteraction() {
 			/*********** SendNum 4 : SEND per TIMEOUT ************************/
 			/*FunReceiveMessages() ;*/
 
+			if (latency_on)
+				LatencySent((char *)buf[h], packet_action_count);
 			{
 				double t0 = MPI_Wtime();
 
@@ -1762,6 +1870,7 @@ AggregationSetup(void) {
 	agg_count = 0;
 	if ((v = getenv("PELCR_BATCH")) != NULL && atoi(v) > 0)
 		check_ticks = atoi(v);
+	latency_on = ((v = getenv("PELCR_LATENCY")) != NULL) && (atoi(v) != 0);
 	if ((rank == 0) && (check_ticks != CHECKTICKS))
 		printf("(0) at most %d actions between two looks for messages (PELCR_BATCH)\n", check_ticks);
 	if (rank == 0 && (agg_scan != 16 || agg_flush != 1 || t != TICK))
@@ -1952,6 +2061,14 @@ PrintResult() {
 		       (work_end > 0.0) ? 1e3 * (compute_end - compute_start - work_end) : 0.0, work_end_protocol, work_end_mpi);
 		printf("(%d) loop iterations     :  %ld, %ld with actions; %.3f s receiving (FunReceiveMessages), %.3f s sending "
 		       "(MPI_Bsend)\n", rank, loop_iterations, work_iterations, mpi_recv_time, mpi_send_time);
+		if (latency_on) {
+			long lc[LATENCY_COUNTERS];
+			char who[32];
+
+			LatencyCounters(lc);
+			snprintf(who, sizeof(who), "(%d)", rank);
+			LatencyPrint(who, lc);
+		}
 		printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 		printf("(%d) hot nodes           :  %ld\n", rank, hot_node_count);
 		printf("(%d) cold nodes          :  %ld\n", rank, cold_node_count);
