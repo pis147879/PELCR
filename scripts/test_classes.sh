@@ -41,6 +41,8 @@
 
 set -u
 cd "$(dirname "$0")/.." || exit 2
+# the decimal point of the times (on godel the locale printed 0,921 and the CSV got one more column)
+export LC_NUMERIC=C
 
 summary() {
 	local out=$1
@@ -318,7 +320,7 @@ if want A-const; then
 			n=$(basename "$f" .plcr); log=$d/$n.out
 			run_limited "$RUN_LIMIT" "$log" env PELCR_REV="$rev" make --no-print-directory run FILE="$f" NP="$np" RUNDIR="$d" ${MF[@]+"${MF[@]}"}; rc=$?
 			st=$(status_of $rc "$log")
-			res=$(grep -a -h 'Result:' "$d/$n.log" 2>/dev/null | awk '{printf "%s%s", s, $2; s = "/"}')
+			res=$(grep -a -h -o 'Result: *[^[:space:]]*' "$d/$n.log" 2>/dev/null | awk '{printf "%s%s", s, $2; s = "/"}')
 			[ "$test" = const-graph ] && res=
 			set -- $(stats "$log")
 			record A "$test" "$f" "$rev" "$np" 1 "$st" "$1" "$2" "$3" - "${res:--}" "$5" "$log"
@@ -333,12 +335,15 @@ if want A-stress; then
 	for np in $STRESS_NPS; do
 		for f in $STRESS_FILES; do
 			n=$(basename "$f" .plcr); d=$OUT/A/stress-$n/rev$rev-np$np; mkdir -p "$d"
+			first=
 			for rep in $(seq 1 "$STRESS_REPS"); do
 				log=$d/r$rep.out
 				run_limited "$RUN_LIMIT" "$log" env PELCR_REV="$rev" make --no-print-directory run FILE="$f" NP="$np" RUNDIR="$d" ${MF[@]+"${MF[@]}"}; rc=$?
 				st=$(status_of $rc "$log")
-				res=$(grep -a -h 'Result:' "$d/$n.log" 2>/dev/null | awk '{printf "%s%s", s, $2; s = "/"}')
-				[ "$st" != ok ] && cp "$d/$n.log" "$d/r$rep.log" 2>/dev/null
+				res=$(grep -a -h -o 'Result: *[^[:space:]]*' "$d/$n.log" 2>/dev/null | awk '{printf "%s%s", s, $2; s = "/"}')
+				[ -z "$first" ] && first=$res
+				# keep the log of a run that failed or printed another result (it is overwritten by the next run)
+				{ [ "$st" != ok ] || [ "$res" != "$first" ]; } && cp "$d/$n.log" "$d/r$rep.log" 2>/dev/null
 				set -- $(stats "$log")
 				record A stress "$f" "$rev" "$np" "$rep" "$st" "$1" "$2" "$3" - "${res:--}" "$5" "$log"
 			done
