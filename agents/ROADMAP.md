@@ -64,12 +64,16 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
 - [x] Test generale, prestazioni (iulia, 2026-12-30, MEMORY): senza pausa meglio a ogni NP > 1, uguale a NP 1; lotti
       di 16 meglio solo in parte e peggio a NP 1. Girato con la mappatura per hwthread dell'ambiente, non legato ai core.
 - [ ] Conferma legata ai core, dopo dd8: `FILES=dd7.plcr NPS="64 127" MPIRUNFLAGS="--bind-to core --map-by core"
-      CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0 spinb16|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=16"
-      scripts/prova-generale.sh`.
+      CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0 w2000|PELCR_HOLD=1,PELCR_SERVE_SPIN=2000
+      spinb16|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=16" scripts/prova-generale.sh`. Per il default conta w2000
+      (niente pausa per 2 ms dopo l'ultimo passo utile, poi la pausa di 20 µs): il backend non termina mai e con
+      `PELCR_SERVE_SLEEP=0` da fermo terrebbe ogni rank al 100 % di CPU; nella batteria della patch 0006 w2000 valeva
+      quanto spin.
 - [ ] Correttezza, dopo dd8: `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16 CLASSES="A B C" NPS="1 2 4 8 16"
       scripts/test_classes.sh`.
 - [ ] Chiusura del ramo (Marco, 2026-12-30): `git am` delle patch 0016-0019; Claude prepara il commit dei default
-      (`PELCR_HOLD=1`, `PELCR_SERVE_SLEEP=0`, lotti di 16 solo se confermati e solo con più rank); poi
+      (`PELCR_HOLD=1` e `PELCR_SERVE_SPIN=2000`, oppure `PELCR_SERVE_SLEEP=0` se w2000 non regge; lotti di 16 solo
+      se confermati e solo con più rank); poi
       `addrev-frontend` avanza fino a `speculative-safe`. dd8 non serve per chiudere.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.

@@ -9,7 +9,9 @@
 #
 #   GRAPHS   names in pelcrexamples/inputs (default: every .plcr there)
 #   CONFIGS  "label|VAR=value,VAR=value ..." (default: rev0, rev, hold)
-#   NP (1)   LIMIT seconds for a run (120)   LOGMAX_KB largest log (1048576: a syntax error loops on stderr)
+#   NP (1)   LIMIT seconds for a run (120)   LOGMAX_KB largest file a run may write (1048576: a syntax error
+#            loops on stderr); the statistics logs of LOGS/ are off (PELCR_DISABLE_STATS_LOGS=1, as for exp4
+#            they pass 1 GB in three minutes and the limit would stop the run)
 #   OUT      OUTPUT/prova-inputs-<date>
 # Writes $OUT/results.csv (graph, config, np, status, seconds, compositions, fires, families, final nodes)
 # and $OUT/<graph>-<config>.log; the GML and JSON of the final graph are not kept.
@@ -23,8 +25,9 @@ LIMIT=${LIMIT-120}
 LOGMAX_KB=${LOGMAX_KB-1048576}
 OUT=${OUT-OUTPUT/prova-inputs-$(date +%Y%m%d-%H%M%S)}
 TIMEOUT=timeout; command -v timeout > /dev/null || TIMEOUT=gtimeout
+export PELCR_DISABLE_STATS_LOGS=${PELCR_DISABLE_STATS_LOGS-1}
 mkdir -p "$OUT/run"
-echo "$(hostname), $(date '+%Y-%m-%d %H:%M'), HEAD $(git rev-parse --short HEAD 2>/dev/null); NP=$NP LIMIT=$LIMIT" | tee "$OUT/info.txt"
+echo "$(hostname), $(date '+%Y-%m-%d %H:%M'), HEAD $(git rev-parse --short HEAD 2>/dev/null); NP=$NP LIMIT=$LIMIT PELCR_DISABLE_STATS_LOGS=$PELCR_DISABLE_STATS_LOGS" | tee "$OUT/info.txt"
 echo "graph,config,np,status,seconds,compositions,fires,families,final_nodes" > "$OUT/results.csv"
 for g in $GRAPHS; do
 	[ -f "$DIR/$g.plcr" ] || { echo "$DIR/$g.plcr: not found"; continue; }
