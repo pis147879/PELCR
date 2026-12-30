@@ -90,6 +90,18 @@ Le voci sulla fusione qui sopra passano a questo filone.
 - [ ] dd3 I I: l'esplosione non viene dalle catene unarie; servono le regole SR su configurazioni non unarie.
 - [ ] Studio: fusione in avanti al passo t (l'unarietà è nota senza aspettare l'EOT) al posto del messaggio
       ADDREV all'indietro; meno dipendenza dall'ordine, forse senza hold.
+- [ ] Condividere gli sharing operator (proposta di Claude, Marco 2026-12-30: aggiungere e misurare). Due varianti:
+      (1) nella rappresentazione, ogni parola distinta una volta e l'arco con riferimento e traslazione (memoria e
+      copie, non composizioni); (2) nella struttura, come BOHM: le parole di controllo tornano nodi su un filo,
+      condivisi dai cammini che ci passano, e due operatori adiacenti si fondono subito in un generatore fresh
+      (ibrido DVR più nodi di controllo, passo locale). Dentro DVR l'alternativa leggera sono le regole SR di Marco:
+      un passo simile ad ADDREV che fa incontrare subito le copie destinate ad annichilarsi.
+- [x] Misura (cloud, copia strumentata 08e989a + `OUTPUT/speculative-safe/depth-lineage-instrumentation.diff`,
+      2026-12-30, MEMORY): dd3 I I fra 150.000 e 1 M composizioni, 99,6 % trasporti. Con ADDREV una parola passa per
+      lo stesso nodo su archi diversi 1,01 volte (1,40 senza): condividere nel nodo non toglie quasi nulla. Ogni
+      arrivo dà circa 3 trasporti (le copie); un'annichilazione ogni circa 320 trasporti, al 98 % fra copie della
+      stessa origine, separate in media da 155 trasporti (fra 128 e 255 nel 92 %). Il guadagno sta nel far
+      incontrare prima le copie gemelle (SR, variante 2), non nel condividere la rappresentazione.
 - [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
 
 ### Termini di ELL e LLL (dal 2026-12-30)

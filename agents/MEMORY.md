@@ -769,6 +769,30 @@ Dove stanno le cose:
   il "nessun effetto" vale per la rete di ELL.
 - Marco (2026-12-30): un termine di ELL oggi entra solo dal parser dei grafi; nella ROADMAP un parser per i
   λ-termini tipabili in EAL (come nei lavori di Baillot) e in futuro in light linear logic (DLAL di Baillot).
+- Condividere gli sharing operator, misura (cloud, 2026-12-30). Copia strumentata (base 08e989a, diff in
+  `OUTPUT/speculative-safe/depth-lineage-instrumentation.diff`, non nel repo): a ogni composizione un trasporto è
+  riconosciuto dal prodotto (un residuo è l'altro ingresso invariato, l'altro è il primo ingresso traslato); ogni
+  arco porta l'origine della sua parola (la composizione che l'ha fatta non per trasporto) e i trasporti da allora;
+  un'annichilazione è una composizione di due parole di sole w che dà uno e uno. `PELCR_MAXCOMP` ferma il calcolo,
+  `PELCR_WINSTART` apre la finestra. dd3 I I, finestra da 150.000 composizioni:
+
+  | | finestra | trasporti | arrivi (nodo, parola, arco) | (nodo, parola) distinti | annichilazioni (stessa origine) | separazione media |
+  |---|---|---:|---:|---:|---:|---:|
+  | senza ADDREV | fino a 400 k | 249.016 | 106.758 | 76.224 | 1.106 (1.001) | 238,5 |
+  | ADDREV | fino a 400 k | 248.753 | 84.482 | 83.530 | 1.230 (1.174) | 141,6 |
+  | ADDREV e hold | fino a 400 k | 248.779 | 84.487 | 84.481 | 1.084 (1.056) | 148,5 |
+  | senza ADDREV | fino a 1 M | 846.663 | 364.052 | 254.417 | 2.274 (2.169) | 341,1 |
+  | ADDREV | fino a 1 M | 845.816 | 289.611 | 286.458 | 2.638 (2.582) | 154,6 |
+  | ADDREV e hold | fino a 1 M | 845.942 | 289.653 | 289.636 | 2.477 (2.449) | 155,1 |
+
+  I trasporti sono il 99,6 % delle composizioni della finestra (98,8 % di parole di sole w). Con ADDREV la stessa
+  parola passa per lo stesso nodo su archi diversi 1,01 volte (1,40 senza ADDREV): la condivisione nel nodo non ha
+  quasi nulla da togliere. Ogni arrivo di una parola in un nodo dà circa 3 trasporti (una copia per arco
+  dall'altro lato). Le annichilazioni sono rare (una ogni circa 320 trasporti), quasi tutte fra copie della stessa
+  origine, e arrivano tardi: 128-255 trasporti di separazione nel 92 % dei casi con ADDREV. dd2 I I (finisce): 63 %
+  trasporti, separazione media 52,9 senza ADDREV e 14,6 con. Lettura: il costo di dd-n I I è la moltiplicazione delle
+  copie e il loro incontro tardivo; serve far incontrare prima le copie gemelle (SR), non condividere la
+  rappresentazione.
 
 ## Repository
 
