@@ -800,6 +800,14 @@ Dove stanno le cose:
 - dd8 a NP 127 con lotti di 16 (iulia, 2026-12-30 18:27, HEAD f6dbe8a, `iulia-20261230-182723`): 2.599,0 s contro
   2.639,6 senza (−1,5 %, un run ciascuno), 18,32 G composizioni (−4 %), 632,3 GB. Tempo occupato per rank 148,7 s su
   2.599: il 5,7 %, il resto è attesa; togliere il 4 % del lavoro non sposta il tempo, che segue la catena critica.
+- dd8 a NP 1 su iulia (2026-12-30 20:33, `iulia-20261230-203326`, HEAD f6dbe8a, fsink, `PELCR_HOLD=1` con ADDREV dallo
+  script e la pausa di 20 µs): 6.850,4 s di tempo utile (1 h 54 min), 524 famiglie, 17.674.691.837 composizioni,
+  432,3 GB di picco, protocollo OK; tempo occupato 5.910 s. Le stime erano 18 G composizioni, 2-2,5 ore e 0,5-0,6 TB.
+  0,388 s per milione di composizioni (dd7 a 1 rank: 0,461). Speedup a 127 rank legato ai core: 6.850,4 / 2.639,6 =
+  2,60 senza pausa, 6.850,4 / 2.599,0 = 2,64 con lotti di 16 (efficienza circa 2 %); dd7 a 127 faceva circa 3. Lavoro
+  in più in parallelo: +8,0 % senza pausa, +3,7 % con lotti di 16; memoria +51 % (654 contro 432 GB). Un termine 28
+  volte più pesante di dd7 scala un po' meno, non di più: la catena critica cresce quasi quanto il lavoro e il
+  costo di un livello sale da circa 16 a circa 19 µs.
 - Default (2026-12-30, patch 0024). Correzione: ADDREV non era attivo per default (avevo scritto il contrario): lo
   accendevano gli script (`prova-hold.sh` passa `PELCR_REV=1`, `run_pelcr_examples_backend.sh` anche), e hold senza
   ADDREV non toglie nulla (dd4: 3.856.550 composizioni con e senza hold). Ora ADDREV (`PELCR_REV`), hold

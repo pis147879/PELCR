@@ -53,7 +53,8 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       in meno per composizione; spin 95,9 s, b16 94,3 s (dentro la dispersione).
 - [x] dd8 a NP 127 (iulia, 2026-12-30, HEAD a9e92c5, fsink, spin, legato ai core, MEMORY): 2.639,6 s, 524 famiglie
       (la serie cubica 14, 34, 72, 134, 226, 354, 524), 19,09 G composizioni, 654,4 GB di picco, protocollo OK.
-- [ ] dd8 a NP 1 per lo speedup (circa 2-2,5 ore, circa 0,6 TB; iulia ha retto 654 GB): il comando qui sotto.
+- [x] dd8 a NP 1 (iulia, 2026-12-30 20:33, MEMORY): 6.850,4 s di tempo utile, 17,67 G composizioni, 432,3 GB.
+      Speedup a 127 rank 2,60 senza pausa e 2,64 con lotti di 16 (dd7: circa 3): un termine più pesante scala meno.
 - [ ] dd8 (`pelcrexamples/dd8.plcr`, 2026-12-30): stima con hold, crescendo come da dd6 a dd7,
       circa 18 G composizioni, 2 ore circa a 1 rank, 0,5-0,6 TB di memoria (dd7: 19,5 GB a 1 rank, 35-41 GB a 127),
       circa 140 M livelli della catena critica e un parallelismo medio intorno a 140. Riferimento su iulia:
