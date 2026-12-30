@@ -8,7 +8,7 @@
 #   scripts/prova-generale.sh
 #   FILES="dd6.plcr dd7.plcr" NPS="1 64 127" REPS=3 scripts/prova-generale.sh
 #
-#   FILES     the terms ("dd5.plcr dd6.plcr dd7.plcr dd5II.plcr dd6II.plcr dd7II.plcr")
+#   FILES     the terms ("dd5.plcr dd6.plcr dd7.plcr"; dd3II and the larger dd-n I I do not end)
 #   NPS       the sizes of the backend ("1 16 64 127"); 127 ranks and the frontend fill the 128 cores of iulia
 #   CONFIGS   as for prova-hold.sh; the first is the reference
 #             ("base|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0 spinb16|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=16")
@@ -17,7 +17,7 @@
 # Every command is printed (by prova-hold.sh).  The table is $OUT/summary.txt, the rows $OUT/all.csv.
 set -u
 cd "$(dirname "$0")/.."
-FILES=${FILES-dd5.plcr dd6.plcr dd7.plcr dd5II.plcr dd6II.plcr dd7II.plcr}
+FILES=${FILES-dd5.plcr dd6.plcr dd7.plcr}
 NPS=${NPS-1 16 64 127}
 CONFIGS=${CONFIGS-base|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0 spinb16|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=16}
 REPS=${REPS-3}

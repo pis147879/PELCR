@@ -52,7 +52,7 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
 - [x] iulia, dopo la patch 0012 (2026-12-30, MEMORY): `HoldFlush` e `sink_flush` spariti dal profilo, circa il 10 %
       in meno per composizione; spin 95,9 s, b16 94,3 s (dentro la dispersione).
 - [ ] Test generale prima di fissare i default in `addrev-frontend` (Marco): su iulia `scripts/prova-generale.sh`
-      (prestazioni, dd5-dd7 e dd5II-dd7II a NP 1, 16, 64, 127) e `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16
+      (prestazioni, dd5-dd7 a NP 1, 16, 64, 127) e `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16
       CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh` (correttezza). Poi decidere: quali default
       (`PELCR_HOLD`, `PELCR_SERVE_SLEEP`, `PELCR_BATCH`) e come portare `speculative-safe` in `addrev-frontend`.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza

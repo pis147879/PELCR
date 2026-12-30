@@ -715,7 +715,7 @@ Dove stanno le cose:
   configurazione in `addrev-frontend` (il ramo principale). `scripts/prova-generale.sh` (patch 0013) lancia
   `prova-hold.sh` in fsink per ogni termine e NP e raccoglie una tabella: mediana, intervallo, tempo per milione di
   composizioni, verdetto contro la prima configurazione ('better' solo se la mediana è più bassa e i run non si
-  sovrappongono). Per default dd5, dd6, dd7, dd5II, dd6II, dd7II a NP 1, 16, 64, 127, configurazioni base (hold),
+  sovrappongono). Per default dd5, dd6, dd7 (dd3 I I e i dd-n I I più grandi non finiscono) a NP 1, 16, 64, 127, configurazioni base (hold),
   spin, spinb16, 3 run.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
