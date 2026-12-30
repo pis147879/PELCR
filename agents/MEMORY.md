@@ -684,6 +684,20 @@ Dove stanno le cose:
   poi `perf report` in testo; lo stesso con NP=1. Per default con la pausa del ciclo, così perf vede il lavoro e non
   il ciclo vuoto. Il riepilogo dà istruzioni per ciclo e mancanze ogni 1000 istruzioni per rank, e le funzioni più
   pesanti. Serve `perf_event_paranoid` a 2 o meno.
+- Profilo su iulia (2026-12-30, `OUTPUT/prova-profilo-20261230-032057`, dd7 con hold e pausa, perf 5.15): a NP 127
+  istruzioni per ciclo 1,71-1,77 e 28-30 mancanze di cache ogni 1000 istruzioni (rank 1, 63, 126); a NP 1 2,66 e
+  1,9. Le funzioni più pesanti a NP 127: `HoldFlush` 18,5-19,3 %, `sink_flush` 8,5-9,0 %, Open MPI (vader progress
+  6,7 %, `recv_req_start` 5-6 %, `sendi` 2,5 %), `RevFilterAdd` 4,5 %, `FunInteraction` 4 %, `table_iget` 2,7-3,5 %.
+  A NP 1: `RevFilterAdd` 9,6 %, `PushMessage` 5,3 %, `NodeCombustion` 5 %, `PopMessage` 4,5 %, `product_core` 4,4 %.
+  `HoldFlush` e `sink_flush` scorrevano tutta la loro tabella (che cresce col massimo e non cala: almeno 4.096 slot
+  di messaggio e 131.072 voci di debito) a ogni svuotamento, e a 127 rank i rank restano senza lavoro spesso:
+  quasi un terzo dei cicli e buona parte delle mancanze di cache.
+- Patch 0012 (`distribution.c`, `channel.c`): le due tabelle tengono la lista degli slot occupati dall'ultimo
+  svuotamento, e lo svuotamento visita solo quelli (per hold uno slot può comparire due volte, perché `hold_take`
+  sposta indietro le voci: la seconda visita lo trova vuoto). Stesso comportamento, stesso ordine dei messaggi per
+  seminodo; cambia solo l'ordine fra seminodi diversi allo svuotamento di hold. Nel cloud dd5 con hold: a NP 1
+  stesse composizioni (1.068.759), a NP 4 134 famiglie, 0 nodi caldi, fsink senza errori. `scripts/test_classes.sh`
+  con `PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 

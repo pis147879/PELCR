@@ -699,6 +699,24 @@ typedef struct hold_slot {
 static hold_slot *hold_tab = NULL;
 static long hold_cap = 0;
 long hold_used = 0;
+/* the slots that took an edge since the last HoldFlush (2026-12-30): HoldFlush visits them and not the whole
+   table, which grows with the most edges ever kept and never shrinks.  At 127 ranks on iulia (dd7, perf) the
+   scan of the table took 18-19 % of the cycles of a rank, since the ranks are often idle.  A slot can appear
+   twice (an edge moved back by hold_take): the second visit finds it empty. */
+static long *hold_list = NULL, hold_list_n = 0, hold_list_cap = 0;
+
+static void
+hold_touch(long i) {
+	if (hold_list_n == hold_list_cap) {
+		hold_list_cap = (hold_list_cap == 0) ? 4096 : 2 * hold_list_cap;
+		hold_list = (long *)realloc(hold_list, (size_t)hold_list_cap * sizeof(long));
+		if (hold_list == NULL) {
+			fprintf(stderr, "(%d) PELCR: no memory for the kept edges (PELCR_HOLD)\n", rank);
+			exit(-1);
+		}
+	}
+	hold_list[hold_list_n++] = i;
+}
 long hold_kept = 0, hold_merged = 0, hold_idle = 0; /* edges kept, EOT joined to a kept edge, idle sends */
 
 static void push_now(struct messaggio *m);
@@ -759,6 +777,7 @@ hold_insert(const struct messaggio *m) {
 			exit(-1);
 		}
 		hold_used = 0;
+		hold_list_n = 0; /* the new places, as the edges go back in */
 		for (j = 0; j < oldcap; j++)
 			if (old[j].used)
 				hold_insert(&old[j].m);
@@ -769,6 +788,7 @@ hold_insert(const struct messaggio *m) {
 	memcpy(&hold_tab[i].m, m, sizeof(struct messaggio)); /* it takes its weight (h/message.h) */
 	hold_tab[i].used = 1;
 	hold_used++;
+	hold_touch((long)i);
 }
 
 /* the kept edge of slot i leaves the table (linear probing: the slots after it move back) */
@@ -784,6 +804,7 @@ hold_take(long i0, struct messaggio *out) {
 		h = hold_hash(&hold_tab[j].m) % cap;
 		if ((i <= j) ? ((h <= i) || (h > j)) : ((h <= i) && (h > j))) {
 			hold_tab[i] = hold_tab[j];
+			hold_touch((long)i);
 			i = j;
 		}
 	}
@@ -794,18 +815,23 @@ hold_take(long i0, struct messaggio *out) {
 /* nothing else to do: every kept edge leaves, as it is (an ADD_TAG) */
 void
 HoldFlush(void) {
-	long i;
+	long i, k;
 
-	if (hold_used == 0)
+	if (hold_used == 0) {
+		hold_list_n = 0;
 		return;
+	}
 	hold_idle++;
-	for (i = 0; i < hold_cap; i++)
+	for (k = 0; k < hold_list_n; k++) {
+		i = hold_list[k];
 		if (hold_tab[i].used) {
 			struct messaggio m;
 			memcpy(&m, &hold_tab[i].m, sizeof(struct messaggio));
 			hold_tab[i].used = 0;
 			push_now(&m);
 		}
+	}
+	hold_list_n = 0;
 	hold_used = 0;
 }
 

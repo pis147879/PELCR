@@ -488,6 +488,10 @@ typedef struct sink_entry {
 
 static sink_entry *sink_tab = NULL;
 static long sink_cap = 0, sink_used = 0;
+/* the slots taken since the last sink_flush (2026-12-30): sink_flush visits them and not the whole table, at
+   least 2 SINK_BATCH entries; at 127 ranks on iulia (dd7, perf) that scan took 8-9 % of the cycles of a rank,
+   flushing when idle */
+static long *sink_list = NULL, sink_list_n = 0;
 static int sink_chan = -1;        /* the channel of the batch */
 static double sink_last = 0.0;    /* the last batch sent */
 
@@ -513,11 +517,13 @@ sink_tab_grow(void) {
 
 	sink_cap = (sink_cap == 0) ? 2 * SINK_BATCH : 2 * sink_cap;
 	sink_tab = (sink_entry *)calloc((size_t)sink_cap, sizeof(sink_entry));
-	if (sink_tab == NULL) {
+	sink_list = (long *)realloc(sink_list, (size_t)sink_cap * sizeof(long)); /* at most half full */
+	if ((sink_tab == NULL) || (sink_list == NULL)) {
 		fprintf(stderr, "(%d) PELCR backend: no memory for the batch of debts\n", rank);
 		exit(-1);
 	}
 	sink_used = 0;
+	sink_list_n = 0;
 	for (j = 0; j < oldcap; j++)
 		if (old[j].used) {
 			unsigned long i;
@@ -526,6 +532,7 @@ sink_tab_grow(void) {
 				;
 			sink_tab[i] = old[j];
 			sink_used++;
+			sink_list[sink_list_n++] = (long)i;
 		}
 	free(old);
 }
@@ -545,6 +552,7 @@ sink_add(int creator, long key, int side, int delta) {
 			e->side = side;
 			e->delta = delta;
 			sink_used++;
+			sink_list[sink_list_n++] = (long)i;
 			break;
 		}
 		if ((e->creator == creator) && (e->key == key) && (e->side == side)) {
@@ -602,7 +610,7 @@ sink_absorb(int chan, int n, const ch_debt *r, int idle) {
 /* the batch of this rank, to the frontend of its channel: the sides whose net change is not 0 */
 static void
 sink_flush(void) {
-	long i;
+	long i, k;
 	int n = 0;
 	char *buf;
 	ch_debt *r;
@@ -616,8 +624,8 @@ sink_flush(void) {
 		exit(-1);
 	}
 	r = (ch_debt *)(buf + 2 * sizeof(int));
-	for (i = 0; i < sink_cap; i++)
-		if (sink_tab[i].used) {
+	for (k = 0; k < sink_list_n; k++)
+		if (i = sink_list[k], sink_tab[i].used) {
 			if (sink_tab[i].delta != 0) {
 				r[n].key = sink_tab[i].key;
 				r[n].creator = sink_tab[i].creator;
@@ -629,6 +637,7 @@ sink_flush(void) {
 			sink_tab[i].used = 0;
 		}
 	sink_used = 0;
+	sink_list_n = 0;
 	if (n == 0) {
 		free(buf);
 		return;

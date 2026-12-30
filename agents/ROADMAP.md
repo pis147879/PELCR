@@ -47,9 +47,10 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       106,1 (13 % di composizioni in più: l'aggregazione resta), lotti di 16 93,6 (dentro la dispersione).
       `PELCR_LOCAL_NOW` resta spento. Le opzioni del ciclo sono esaurite: restano il costo per azione in parallelo
       e la riduzione di lavoro e profondità (safe, fusione).
-- [ ] Costo di un'azione in parallelo (circa 4,4 volte il sequenziale a NP 127): su iulia
-      `MPIRUNFLAGS="--bind-to core --map-by core" scripts/prova-profilo.sh` (dd7, NP 127 e 1, rank 1, 63, 126).
-      Confrontare istruzioni per ciclo e funzioni più pesanti fra NP 127 e NP 1.
+- [x] Costo di un'azione in parallelo, profilo su iulia (2026-12-30, MEMORY): a NP 127 `HoldFlush` e `sink_flush`
+      prendevano quasi un terzo dei cicli scorrendo tabelle intere a ogni svuotamento; corretto nella patch 0012.
+- [ ] iulia, dopo la patch 0012: `MPIRUNFLAGS="--bind-to core --map-by core" scripts/prova-profilo.sh` di nuovo
+      (deve sparire `HoldFlush` dalla cima), e dd7 NP 127 spin e b16, 3 run (riferimento 97,7 e 93,6 s).
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
