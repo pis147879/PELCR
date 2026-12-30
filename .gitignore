@@ -28,6 +28,8 @@
 /parser.tab.o
 /out.err
 *.gml
+# the input graphs of COMBUSTION (pelcrexamples/inputs/README.md) are sources, not outputs
+!/pelcrexamples/inputs/*.gml
 /pelcrexamples/ciccio.graphml
 /pelcrexamples/.DS_Store
 *.dat

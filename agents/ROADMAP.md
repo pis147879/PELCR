@@ -92,6 +92,30 @@ Le voci sulla fusione qui sopra passano a questo filone.
       ADDREV all'indietro; meno dipendenza dall'ordine, forse senza hold.
 - [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
 
+### Termini di ELL e LLL (dal 2026-12-30)
+
+Sulle reti di ELL i safe non hanno effetto (PPDP 2000): sono il banco di prova del parallelismo senza
+bookkeeping. EXP3 del TOCL = `expexp3bis` (Marco).
+
+- [x] Grafi di `PROGRAMS/COMBUSTION/INPUTS` (2001-2004) in `pelcrexamples/inputs/`, ognuno con un `.plcr` di due
+      righe (`#gml "inputs/x.gml"`); `scripts/prova-inputs.sh`; README con origine, formato, codifica (Pedicini,
+      *Remarks on Elementary Linear Logic*, ENTCS 3, 1996) e misure (cloud, MEMORY 2026-12-30).
+- [x] expexp3bis nel cloud: 1,40 M composizioni, ADDREV −0,02 %, catena critica 65.590 livelli (quasi 2^16),
+      parallelismo medio 29.
+- [ ] Sul Mac o su iulia i grafi che superano i 30 s e i 7 GB del cloud: `GRAPHS="exp4 exp5 expexp expexp2 f5
+      dd4IIp dd5IIp" LIMIT=3600 scripts/prova-inputs.sh`, poi expexp3bis a più rank (speedup del TOCL: circa 12
+      su 32 processori, limitato da una fase finale sequenziale).
+- [ ] La catena di 2^16 livelli di expexp3bis: intrinseca al termine o dovuta alla codifica dell'iterazione (la
+      composizione di 2^16 funzioni è associativa e si potrebbe fare ad albero)?
+- [ ] dd4II e dd5II con e senza `+`: quale delle due versioni collega male le I.
+- [ ] Parser per i λ-termini tipabili in EAL, non per i grafi (Marco, 2026-12-30): inferenza del tipaggio come
+      nei lavori di Baillot (Baillot–Coppola–Dal Lago, light logics e riduzione ottimale; inferenza di tipo per
+      EAL di Coppola–Martini) e costruzione della rete stratificata, con le scatole date dal tipaggio, al posto
+      della traduzione standard. Oggi un termine di ELL entra solo come grafo GML. In futuro anche i termini
+      tipabili in light linear logic, come DLAL di Baillot (Baillot–Terui; inferenza di tipo di
+      Atassi–Baillot–Terui). Da riprendere: la "boxmode" della versione del 2006 (`pelcr_SP`, `buildgraph.c`:
+      `BuildLambdaInBoxMode`, `BuildLiftInBoxMode`, `BuildUnliftInBoxMode`), λ-termini con le scatole esplicite.
+
 ### Accumulo degli unari: ADDREV (`PELCR_REV=1`)
 
 Stato: committato in 083b586 (2026-11-26), sopra EOTADD (329904f), dentro `addrev-frontend`. Meccanismo di
@@ -531,6 +555,11 @@ garbage con messaggi di decremento all'ospite; libreria delle funzioni linkata s
 
 ### Prestazioni e parallelismo
 
+Limite (2026-12-30, MEMORY): il tempo a p rank non scende sotto il massimo fra lavoro / p e catena critica ×
+latenza di un livello. dd7 con hold: 6 M livelli × 16 µs ≈ 96 s, il tempo misurato a 127 rank (95,9 s). Le leve:
+latenza per livello (memoria condivisa nel nodo, catena critica sullo stesso rank), catena più corta (safe,
+fusione), più termini insieme nel backend.
+
 Diagnosi del 2026-12-19 ("non c'è più speedup"; `OUTPUT/speedup-2026-12-19/risultati.txt`): non è una regressione
 (bisezione su dd4 a 1 e 2 rank da 2fdae2f a 5a1a54f: 2 rank sempre più lenti di 1). A 2 rank ogni azione costa
 circa il doppio (BookTable, cache miss sul nodo destinazione, impacchettamento, copia di `MPI_Bsend`, progressione
@@ -672,7 +701,8 @@ Stato: HVM4, HVM2/Bend e BOHM 1.1 confrontati il 2026-12-12 (`agents/hvm/README.
       del 12-12); versioni, comandi e risultati di BOHM, HVM4 e HVM2/Bend in MEMORY.
 - [ ] Riportare `agents/hvm/` nel repo (il 2026-12-27 è nello stash `stash@{0}`) e togliere dagli script i percorsi del
       cloud; annotare il comando di Bend se si rifà HVM2.
-- [ ] Idea: evitare il bookkeeping sui sottotermini tipabili in EAL (Baillot–Coppola–Dal Lago)
+- [ ] Idea: evitare il bookkeeping sui sottotermini tipabili in EAL (Baillot–Coppola–Dal Lago); il parser per i
+      λ-termini tipabili in EAL e in DLAL è in "Termini di ELL e LLL"
 
 ### NDPELCR: choice non deterministica secondo l'articolo ND-PELCR
 
@@ -706,6 +736,10 @@ Stato: avviato il 2026-10-29; immagini pronte, manca la scelta.
 
 ## Difetti noti
 
+- Dopo un errore di sintassi in un `.plcr` il parser ripete l'errore all'infinito: 5 GB di log in un minuto
+  (2026-12-30). `mult` e `Mult` sono parole riservate (moltiplicazione) e non si possono usare come nomi.
+- Grafi di `pelcrexamples/inputs`: `expold`, `f2_4` e `pred2` vanno in segfault in `EotArrival`, `dd5Iq` in
+  `NodeCombustion` (2026-12-30); la versione del 2006 esegue `expold`.
 - Terzo termine di `longid` (`rec` con `if`) a più rank: si blocca.
 - `kdd` con `-fires` va in segfault a -O0 (non a -O2); su un processo kdd non termina (garbage dell'argomento
   divergente cancellato).

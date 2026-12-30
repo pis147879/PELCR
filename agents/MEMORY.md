@@ -738,6 +738,38 @@ Dove stanno le cose:
   284 s a 1 rank a circa 96 s a NP 127), poi si apre su un ramo nuovo da `addrev-frontend` il filone dei safe con
   generatori fresh. Quel filone riduce il lavoro, quindi la scala andrà rifatta dopo.
 
+### Limite della catena critica, termini di ELL, BOHM sui λ-termini exp (2026-12-30)
+
+- Limite del tempo a p rank: il massimo fra lavoro / p e catena critica × latenza di un livello. dd7 con hold:
+  circa 6 M livelli × 16 µs (latenza di un livello a NP 64 senza pausa) ≈ 96 s, proprio il tempo misurato a 127
+  rank (mediana 95,9 s); 284 s / 127 ≈ 2,2 s di lavoro per rank. Un livello porta circa 120 azioni da 0,4 µs
+  (50 µs di lavoro) contro 16 µs di latenza: con questa latenza lo speedup non supera circa 3. Gli speedup di un
+  tempo (TOCL, `cianf`) avevano pesi atomici e molto più lavoro per livello (dd4 atomico: parallelismo 3.199).
+  Marco (2026-12-30): se la riduzione ottimale non ha abbastanza parallelismo tutto il progetto PELCR salta.
+- EXP3: nel PPDP 2000 `Ite((Mult)2, 1, Ite((Mult)2, 1, Ite((Mult)2, 1, 4)))`, forma normale 2^(2^(2^4)); nel TOCL
+  (riportato da Marco) l'Ite esterno ha due argomenti, `Ite((Mult 2), Ite((Mult 2), 1, Ite((Mult 2), 1, 4)))`. Il TOCL
+  dice che il grafo viene dalla rete di prova MLL e rimanda a Pedicini, *Remarks on Elementary Linear Logic*,
+  ENTCS 3 (1996) (PDF dato da Marco): int = ∀α.!(α⊸α)⊸!(α⊸α), Mult fatta di soli assiomi (composizione), Mult₂ =
+  Mult tagliata con 2, Ite : int_A ⊗ !Γ ⊗ Δ ⊸ !A, λx.2^x = Ite(Mult₂, 1), torre di altezza k tagliando λx.2^x con
+  se stessa k volte; nel GoI di ELL le contrazioni al livello k sono r_k, s_k.
+- I grafi: `PROGRAMS/COMBUSTION/INPUTS` e `PROGRAMS/newcombustion.Bsend.GML` sul Mac (le figure del PPDP si chiamano
+  `expexp3.incoming.*.ps`); secondo Marco l'EXP3 del TOCL è `expexp3bis`. Importati in `pelcrexamples/inputs/`
+  (README, `scripts/prova-inputs.sh`). `pelcrexamples/EAL.gml` non è exp3: 37 composizioni, 1 famiglia, un arco
+  finale di peso q, oggi come nella versione del 2006 (`ALL-PELCR/pelcr_SP`, ricompilata nel cloud con -O0 e
+  `_FORTIFY_SOURCE=0`; il grafo si carica con `#gmlload "file" ;`). Quella versione va in segfault su molti grafi.
+- Misure (cloud, 1 rank; tabella nel README di `pelcrexamples/inputs`): expexp3bis 1.400.644 composizioni con pesi
+  atomici, 1.400.430 con ADDREV e hold, 72 famiglie, catena critica 65.590 livelli (quasi 2^16), parallelismo
+  medio 29; expnew 247.586 e 191.202, catena 3.165, parallelismo da 91 a 63; dd4 (il grafo del 2001) 2.268.662,
+  155.686 e 36.344 composizioni, 1.581.220 nodi finali con pesi atomici (il TOCL: circa un milione e mezzo).
+  Sulle reti di ELL ADDREV non cambia quasi nulla: niente catene unarie, il lavoro è tutto geometrico.
+- λ-termini exp con la traduzione standard (`one two four`, `mlt = \n.\m.\x.(n)(m)x`, Ite(f,a,n) = ((n)f)a):
+  BOHM con e senza safe (forzati con I I) exp1 123 e 178 interazioni, exp2 672 e 263.450, exp3 memoria esaurita a
+  3 GB anche con i safe; PELCR (composizioni, atomico / ADDREV / hold) exp1 486 / 426 / 400, exp2 6.526 / 1.839 /
+  1.458, exp3 non finisce in 150 s. Con la traduzione standard i safe contano anche sui termini tipabili in ELL;
+  il "nessun effetto" vale per la rete di ELL.
+- Marco (2026-12-30): un termine di ELL oggi entra solo dal parser dei grafi; nella ROADMAP un parser per i
+  λ-termini tipabili in EAL (come nei lavori di Baillot) e in futuro in light linear logic (DLAL di Baillot).
+
 ## Repository
 
 - Branch principale: `master` (`origin/HEAD -> origin/master`).
