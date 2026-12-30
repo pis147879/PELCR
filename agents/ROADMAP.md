@@ -123,9 +123,15 @@ Le voci sulla fusione qui sopra passano a questo filone.
       ADDREV). Le gemelle che si annullano nascono nello stesso nodo e si incontrano una o due mosse dopo, in un nodo
       già esistente: anticiparle vale circa l'1 %. Il 94 % delle copie discende da 10 parole nate nella fase β; si
       moltiplicano per circa 3 in nodi sempre nuovi, creati dai trasporti stessi.
+- [x] Letture (cloud, 2026-12-30, MEMORY, `twins/reads.py`): dd3 I I fino a 1 M composizioni, il 99,3 % sono
+      trasporti e lo 0,74 % legge davvero le parole (zero, annichilazioni, ottimizzazioni dell'uno, altro). Delle
+      1,87 M copie dei 10 alberi più grandi ne viene letta almeno una volta lo 0,47 %. Le parole 2176 e 2178 sono
+      quelle portate nei trasporti, le 8 parole di sole w quelle attraversate.
 - [ ] Trasporto pigro: un incrocio che non crea un nodo (la parola alta passa accumulando la traslazione D e si
-      compone solo quando qualcuno la legge), l'analogo dello scambio di posto di due operatori in BOHM. Da definire e
-      dimostrare; prima misurare quante copie delle 10 parole vengono mai lette (composizioni attive nei loro alberi).
+      compone solo quando qualcuno la legge), l'analogo dello scambio di posto di due operatori in BOHM. Le letture
+      dicono che il margine è quasi tutto il lavoro di dd3 I I dopo la fase β. Da definire: come rinviare un incrocio
+      senza cambiare quali parole si incontrano poi (gli incontri dipendono dai nodi che i trasporti creano), e da
+      dimostrare.
 - [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
 
 ### Termini di ELL e LLL (dal 2026-12-30)

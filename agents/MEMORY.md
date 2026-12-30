@@ -853,6 +853,16 @@ Dove stanno le cose:
     16,5 % (al massimo 5): metà dei figli nasce da queste moltiplicazioni, in 327.631 nodi diversi con circa 3 figli
     ciascuno, senza nodi che concentrano. I nodi dove le copie si moltiplicano sono nati dai trasporti stessi: ogni
     trasporto crea un nodo, che diventa il punto dove gli arrivi successivi si ramificano.
+  - Letture (`twins/reads.py`; ogni composizione ha ora un record con le due copie e l'esito: zero, trasporto con la
+    copia portata, annichilazione, un residuo uno, altro). dd3 I I con ADDREV fino a 1 M composizioni: 992.621
+    trasporti (99,3 %), 710 zeri, 2.679 annichilazioni, 3.964 composizioni con un residuo uno, 26 altre: lo 0,74 % legge
+    davvero le parole. Le 1.866.008 copie dei 10 alberi più grandi: 1.211.636 entrano in una composizione, 8.817 vengono
+    lette almeno una volta (0,47 %). Due ruoli: le copie delle parole 2176 e 2178 (con p e q) sono portate (760.828 e
+    217.354 volte portate, 9.437 e 2.698 attraversate) e il 66 % non entra mai in una composizione (in mediana 490.892
+    composizioni dalla nascita: in attesa); le copie delle 8 parole di sole w sono attraversate (dal 99,9 %), entrano
+    tutte in composizione e sono lette dallo 0,09 allo 0,36 %. dd2 I I (finisce): lette il 53 % delle copie dei 5 alberi
+    più grandi. Il lavoro di dd3 I I dopo la fase β è quindi portare 2 parole attraverso le copie di 8 parole di sole w,
+    senza leggere quasi mai né le une né le altre.
   - Lettura: in BOHM due operatori che si incrociano si scambiano di posto sul filo, senza creare un punto di
     interazione nuovo; in DVR ogni incrocio crea un nodo (Proposizione 1 di `combustioni.md`: i due residui non sono
     vuoti). La variante che può contare è quella in cui un incrocio non crea un nodo: un trasporto pigro, la parola
