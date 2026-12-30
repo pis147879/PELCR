@@ -15,7 +15,11 @@
 #   TERMS="dd2II; raw:(three three I I)" ... separate with ';' when a raw term has spaces (BOHM syntax:
 #   applications always in parentheses, left associative; definitions delta I two..six are loaded)
 # Variables (default): BOHM_DIR ($HOME/opt/BOHM1.1)  BOHM_REF (52d826a)  LIMIT (120 s for a term, with timeout)
-#   OUT (OUTPUT/bohm/<host>-<date>)  CC (gcc).  Needs git, make, a C compiler, flex and bison (-ll -ly).
+#   OUT (OUTPUT/bohm/<host>-<date>, with -nosafe when NOSAFE=1)  CC (gcc).
+#   NOSAFE (0): 1 builds a copy in $BOHM_DIR-nosafe where lo_redex never applies the safe operators
+#   (Asperti-Chroboczek): two consecutive control operators are no longer merged into one with the sum of
+#   their levels, and a safe operator of level 0 is no longer erased.  Same terms, same statistics: the
+#   difference shows what the safe operators give to BOHM (agents/MEMORY.md, 2026-12-30).  Needs git, make, a C compiler, flex and bison (-ll -ly).
 # Output: $OUT/results.csv (term, interactions, APP-LAMBDA redexes = families, fan interactions,
 #   optimization rules, unsafe rules, max index, max nodes, BOHM reduction time, wall s, peak RSS MB, status)
 #   and $OUT/<term>.log.  Every command is printed before it runs.
@@ -26,7 +30,9 @@ BOHM_REF=${BOHM_REF:-52d826a}
 LIMIT=${LIMIT:-120}
 CC=${CC:-gcc}
 HOST=$(hostname -s 2>/dev/null || hostname)
-OUT=${OUT:-OUTPUT/bohm/$HOST-$(date +%Y%m%d-%H%M%S)}
+NOSAFE=${NOSAFE:-0}
+SUFFIX=; [ "$NOSAFE" = 1 ] && SUFFIX=-nosafe
+OUT=${OUT:-OUTPUT/bohm/$HOST-$(date +%Y%m%d-%H%M%S)$SUFFIX}
 TERMS=${TERMS:-dd2II dd3II dd4II dd5II dd6II 2222II}
 
 cmd() { printf '[BOHM CMD]'; printf ' %q' "$@"; printf '\n'; }
@@ -44,10 +50,24 @@ run git -C "$BOHM_DIR" checkout -q "$BOHM_REF" || exit 2
 # -w: the 1990s sources give many warnings.  The target bohm does not run the example of make all.
 run make -C "$BOHM_DIR" CC="$CC" CFLAGS="-O2 -w -fcommon" bohm > /dev/null || exit 2
 B=$BOHM_DIR/bohm
+if [ "$NOSAFE" = 1 ]; then
+	NS_DIR=$BOHM_DIR-nosafe
+	run rm -rf "$NS_DIR"
+	run cp -R "$BOHM_DIR" "$NS_DIR"
+	# the two places of lo_redex (reducer.c) guarded by num_safe: the erasure of a TRIANGLE of level 0 and
+	# the merge of temp with next; a constant 0 in front of each condition turns them off
+	NSPATCH='s/while \(temp->name == TRIANGLE && temp->nlevel\[1\] == 0/while (0 && temp->name == TRIANGLE && temp->nlevel[1] == 0/;
+		s/if\s*\n(\s*)\(\(temp->name == TRIANGLE \|\| temp->name == FAN \|\|/if\n$1(0 && (temp->name == TRIANGLE || temp->name == FAN ||/'
+	cmd perl -0pi -e "$NSPATCH" "$NS_DIR/reducer.c"
+	perl -0pi -e "$NSPATCH" "$NS_DIR/reducer.c" || exit 2
+	[ "$(grep -c '(0 && ' "$NS_DIR/reducer.c")" = 2 ] || { echo "NOSAFE: reducer.c of $BOHM_REF not as expected"; exit 2; }
+	run make -C "$NS_DIR" CC="$CC" CFLAGS="-O2 -w -fcommon" bohm > /dev/null || exit 2
+	B=$NS_DIR/bohm
+fi
 mkdir -p "$OUT"
 {
 	echo "$HOST, $(date '+%Y-%m-%d %H:%M'), BOHM $(git -C "$BOHM_DIR" rev-parse --short HEAD), $($CC --version | head -1)"
-	echo "TERMS=$TERMS LIMIT=$LIMIT"
+	echo "TERMS=$TERMS LIMIT=$LIMIT NOSAFE=$NOSAFE"
 } | tee "$OUT/info.txt"
 
 DEFS='def delta = \x.(x x);;

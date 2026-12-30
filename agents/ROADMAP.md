@@ -56,10 +56,14 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       circa 140 M livelli della catena critica e un parallelismo medio intorno a 140. Riferimento su iulia:
       `FILE=dd8.plcr NP=1 REPS=1 MODES=fsink NOGATE=1 LIMIT=14400 CONFIGS="base|PELCR_HOLD=1" scripts/prova-hold.sh`
       e lo stesso a NP 127 con `CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0"`, legati ai core.
+- [x] BOHM senza safe, contro PELCR con e senza ADDREV (cloud, 2026-12-30, MEMORY): sotto, "Safe con generatori fresh".
 - [ ] Test generale prima di fissare i default in `addrev-frontend` (Marco): su iulia `scripts/prova-generale.sh`
       (prestazioni, dd5-dd7 a NP 1, 16, 64, 127) e `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16
       CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh` (correttezza). Poi decidere: quali default
       (`PELCR_HOLD`, `PELCR_SERVE_SLEEP`, `PELCR_BATCH`) e come portare `speculative-safe` in `addrev-frontend`.
+- [ ] Chiusura del ramo (Marco, 2026-12-30): `git am` delle patch 0013-0016; il test generale qui sopra; Claude
+      legge i risultati e prepara il commit dei default; poi `addrev-frontend` avanza fino a `speculative-safe`. dd8
+      non serve per chiudere.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
@@ -69,6 +73,24 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
 - [ ] Poi su iulia: tempi a 1, 8, 16 rank con e senza fusione, con hold (dd5-dd7, dd3 I I con budget).
 - [ ] Dizionario delle voci per coppia di rank (oggi i messaggi portano le parole espanse) e concatenazione
       senza espansione (serve per andare senza limite su 2 2 2 2 I I).
+
+### Safe con generatori fresh (dopo la chiusura di `speculative-safe`, Marco 2026-12-30)
+
+ADDREV inverte l'atomizzazione ma lascia una parola; i safe la riatomizzano su un generatore fresh con il lift
+combinato. BOHM senza safe (`NOSAFE=1 scripts/run_bohm.sh`, MEMORY 2026-12-30): 2 2 2 2 I I da 260 a 315.324
+interazioni, dd3 I I non finisce; PELCR con ADDREV senza safe: 2 2 2 2 I I da 840.297 a 50.696 composizioni.
+Le voci sulla fusione qui sopra passano a questo filone.
+
+- [ ] Ramo nuovo da `addrev-frontend`, dopo la chiusura.
+- [ ] Tre varianti sugli stessi termini: atomizzazione originale (`PELCR_REV=0`), ADDREV senza safe, ADDREV con
+      generatori fresh. Termini con catene di generatori diversi: dd2 I I, 2 2 2 I I, 2 2 2 2 I I, dd3 I I. Misure:
+      composizioni, passi del prodotto, profondità della catena critica, contro BOHM con e senza safe.
+- [ ] Controllo safe sul peso ricomposto, non sui frammenti: la fusione non deve cambiare il trasporto attraverso
+      il peso (da dimostrare, nel paper e con il test differenziale del prodotto).
+- [ ] dd3 I I: l'esplosione non viene dalle catene unarie; servono le regole SR su configurazioni non unarie.
+- [ ] Studio: fusione in avanti al passo t (l'unarietà è nota senza aspettare l'EOT) al posto del messaggio
+      ADDREV all'indietro; meno dipendenza dall'ordine, forse senza hold.
+- [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
 
 ### Accumulo degli unari: ADDREV (`PELCR_REV=1`)
 

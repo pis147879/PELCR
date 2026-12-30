@@ -719,6 +719,24 @@ Dove stanno le cose:
   spin, spinb16, 3 run.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
+- BOHM senza safe (cloud, 2026-12-30, `NOSAFE=1 scripts/run_bohm.sh`). In `lo_redex` (`reducer.c`) BOHM fonde due
+  operatori di controllo consecutivi (TRIANGLE o FAN; il secondo safe, l'indice del primo dentro il suo intervallo)
+  in uno solo con la somma dei livelli, e toglie un operatore safe di livello 0; `NOSAFE=1` spegne le due regole in
+  una copia (`$BOHM_DIR-nosafe`). Interazioni con e senza safe: dd2 I I 136 e 1.346 (×9,9; nodi max 139 e 1.124);
+  2 2 2 I I 93 e 157; 2 2 2 2 I I 260 e 315.324 (×1.213; nodi max 156 e 262.243); dd3 I I 1.523 e dd4 I I 26.310,
+  senza safe la spina supera in meno di un secondo lo stack di 10 M voci del reducer (segfault; con 200 M voci oltre
+  6 GB in 7 s). Interazioni fan e proprie uguali con e senza: tutta la differenza sta negli operatori di controllo.
+- PELCR sugli stessi termini (cloud, 1 rank, `scripts/prova-spec.sh`, composizioni): dd2 I I 3.790 senza ADDREV,
+  873 con (×4,3), 900 con hold; 2 2 2 2 I I 840.297, 50.696 (×16,6), 64.380 con hold, con 13,5 passi del prodotto
+  per composizione (683.211 su 50.696). Senza safe BOHM e PELCR stanno nello stesso ordine (315 k interazioni, 840 k
+  composizioni); i safe danno a BOHM ×1.213, ADDREV dà a PELCR ×16,6. ADDREV ricompone la catena ma il peso resta una
+  parola da attraversare; in BOHM la fusione safe dà un operatore nuovo, atomico. Con la fusione di Safe-PELCR (cap
+  alto) 2 2 2 2 I I scendeva a circa 1.660. Conferma l'osservazione di Marco (2026-12-30): ADDREV senza safe non ha
+  l'effetto dei safe in BOHM; oltre a invertire l'atomizzazione bisogna riatomizzare su generatori fresh, con il
+  controllo safe fatto sul peso ricomposto.
+- Decisione di Marco (2026-12-30): prima si chiude `speculative-safe`, che ha dato lo speedup (dd7 nel backend da
+  284 s a 1 rank a circa 96 s a NP 127), poi si apre su un ramo nuovo da `addrev-frontend` il filone dei safe con
+  generatori fresh. Quel filone riduce il lavoro, quindi la scala andrà rifatta dopo.
 
 ## Repository
 
