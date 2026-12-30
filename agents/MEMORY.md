@@ -769,6 +769,25 @@ Dove stanno le cose:
   il "nessun effetto" vale per la rete di ELL.
 - Marco (2026-12-30): un termine di ELL oggi entra solo dal parser dei grafi; nella ROADMAP un parser per i
   λ-termini tipabili in EAL (come nei lavori di Baillot) e in futuro in light linear logic (DLAL di Baillot).
+- Test generale su iulia (2026-12-30 08:48, `OUTPUT/prova-generale-20261230-084816`, HEAD a9e92c5, fsink, 3 run,
+  tempo utile in s, mediana). Attenzione: `MPIRUNFLAGS` era nell'ambiente con i valori di `Makefile.iulia`
+  (`--map-by hwthread --bind-to hwthread` e i flag di vader) e ha sostituito il default dello script (`--bind-to
+  core --map-by core`): a NP 64 e 127 due rank per core fisico. Per questo dd7 a 127 con spin fa 179,6 s contro i
+  95,9 legati ai core. Il confronto fra configurazioni resta valido (stessa mappatura per tutte):
+
+  | | NP 1 | NP 16 | NP 64 | NP 127 |
+  |---|---|---|---|---|
+  | dd5 base / spin / spinb16 | 0,89 / 0,88 / 0,95 | 0,77 / 0,53 / 0,48 | 0,68 / 0,48 / 0,44 | 0,77 / 0,46 / 0,44 |
+  | dd6 base / spin / spinb16 | 12,01 / 11,68 / 12,63 | 13,83 / 7,78 / 7,83 | 12,43 / 6,09 / 6,10 | 11,68 / 6,84 / 6,55 |
+  | dd7 base / spin / spinb16 | 290,1 / 289,8 / 311,2 | 349,3 / 184,0 / 175,6 | 291,0 / 152,4 / 140,5 | 276,2 / 179,6 / 164,9 |
+
+  Senza pausa (spin) è meglio della pausa a ogni NP > 1 (dal −30 al −51 %, i run non si sovrappongono) e uguale a
+  NP 1: miglioramento stabile. I lotti di 16 rispetto a spin: meglio senza sovrapposizione su dd7 a 64, dd5 a 16 e
+  64, dd6 a 127, dentro la dispersione altrove; a NP 1 peggio (dd7 +7,3 %, dd6 +5,1 %). Composizioni di dd7 a 127:
+  839 M con la pausa, 757 senza, 684 con lotti di 16 (sequenziale 629). Proposta per i default di
+  `addrev-frontend`: `PELCR_HOLD=1` e `PELCR_SERVE_SLEEP=0`; `PELCR_BATCH=16` solo con più rank e dopo una conferma
+  legata ai core. Il 2026-12-30 alle 11:32 su iulia parte dd8 a NP 127 legato ai core (spin, limite 4 ore,
+  `OUTPUT/prova-hold/iulia-20261230-113253`).
 - Condividere gli sharing operator, misura (cloud, 2026-12-30). Copia strumentata (base 08e989a, diff in
   `OUTPUT/speculative-safe/depth-lineage-instrumentation.diff`, non nel repo): a ogni composizione un trasporto è
   riconosciuto dal prodotto (un residuo è l'altro ingresso invariato, l'altro è il primo ingresso traslato); ogni

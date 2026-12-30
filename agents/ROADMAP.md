@@ -61,9 +61,16 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       (prestazioni, dd5-dd7 a NP 1, 16, 64, 127) e `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16
       CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh` (correttezza). Poi decidere: quali default
       (`PELCR_HOLD`, `PELCR_SERVE_SLEEP`, `PELCR_BATCH`) e come portare `speculative-safe` in `addrev-frontend`.
-- [ ] Chiusura del ramo (Marco, 2026-12-30): `git am` delle patch 0013-0016; il test generale qui sopra; Claude
-      legge i risultati e prepara il commit dei default; poi `addrev-frontend` avanza fino a `speculative-safe`. dd8
-      non serve per chiudere.
+- [x] Test generale, prestazioni (iulia, 2026-12-30, MEMORY): senza pausa meglio a ogni NP > 1, uguale a NP 1; lotti
+      di 16 meglio solo in parte e peggio a NP 1. Girato con la mappatura per hwthread dell'ambiente, non legato ai core.
+- [ ] Conferma legata ai core, dopo dd8: `FILES=dd7.plcr NPS="64 127" MPIRUNFLAGS="--bind-to core --map-by core"
+      CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0 spinb16|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=16"
+      scripts/prova-generale.sh`.
+- [ ] Correttezza, dopo dd8: `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16 CLASSES="A B C" NPS="1 2 4 8 16"
+      scripts/test_classes.sh`.
+- [ ] Chiusura del ramo (Marco, 2026-12-30): `git am` delle patch 0016-0019; Claude prepara il commit dei default
+      (`PELCR_HOLD=1`, `PELCR_SERVE_SLEEP=0`, lotti di 16 solo se confermati e solo con più rank); poi
+      `addrev-frontend` avanza fino a `speculative-safe`. dd8 non serve per chiudere.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
