@@ -791,11 +791,12 @@ Dove stanno le cose:
 - Condividere gli sharing operator, misura (cloud, 2026-12-30). Copia strumentata (base 08e989a, diff in
   `OUTPUT/speculative-safe/depth-lineage-instrumentation.diff`, non nel repo): a ogni composizione un trasporto è
   riconosciuto dal prodotto (un residuo è l'altro ingresso invariato, l'altro è il primo ingresso traslato); ogni
-  arco porta l'origine della sua parola (la composizione che l'ha fatta non per trasporto) e i trasporti da allora;
+  residuo è una copia con un numero e il numero della copia da cui viene (o nessuno se la parola è nuova);
   un'annichilazione è una composizione di due parole di sole w che dà uno e uno. `PELCR_MAXCOMP` ferma il calcolo,
-  `PELCR_WINSTART` apre la finestra. dd3 I I, finestra da 150.000 composizioni:
+  `PELCR_WINSTART` apre la finestra, `PELCR_LINLOG=file` scrive un record per residuo e per annichilazione; analisi
+  con `OUTPUT/speculative-safe/twins/*.py`. dd3 I I con ADDREV fino a 1 M composizioni, finestra da 150.000:
 
-  | | finestra | trasporti | arrivi (nodo, parola, arco) | (nodo, parola) distinti | annichilazioni (stessa origine) | separazione media |
+  | | finestra | trasporti | arrivi (nodo, parola, arco) | (nodo, parola) distinti | annichilazioni (stessa origine) | mosse dalla nascita della parola |
   |---|---|---:|---:|---:|---:|---:|
   | senza ADDREV | fino a 400 k | 249.016 | 106.758 | 76.224 | 1.106 (1.001) | 238,5 |
   | ADDREV | fino a 400 k | 248.753 | 84.482 | 83.530 | 1.230 (1.174) | 141,6 |
@@ -804,14 +805,27 @@ Dove stanno le cose:
   | ADDREV | fino a 1 M | 845.816 | 289.611 | 286.458 | 2.638 (2.582) | 154,6 |
   | ADDREV e hold | fino a 1 M | 845.942 | 289.653 | 289.636 | 2.477 (2.449) | 155,1 |
 
-  I trasporti sono il 99,6 % delle composizioni della finestra (98,8 % di parole di sole w). Con ADDREV la stessa
-  parola passa per lo stesso nodo su archi diversi 1,01 volte (1,40 senza ADDREV): la condivisione nel nodo non ha
-  quasi nulla da togliere. Ogni arrivo di una parola in un nodo dà circa 3 trasporti (una copia per arco
-  dall'altro lato). Le annichilazioni sono rare (una ogni circa 320 trasporti), quasi tutte fra copie della stessa
-  origine, e arrivano tardi: 128-255 trasporti di separazione nel 92 % dei casi con ADDREV. dd2 I I (finisce): 63 %
-  trasporti, separazione media 52,9 senza ADDREV e 14,6 con. Lettura: il costo di dd-n I I è la moltiplicazione delle
-  copie e il loro incontro tardivo; serve far incontrare prima le copie gemelle (SR), non condividere la
-  rappresentazione.
+  - I trasporti sono il 99,6 % delle composizioni della finestra. Con ADDREV la stessa parola passa per lo stesso
+    nodo su archi diversi 1,01 volte (1,40 senza): condividere nel nodo non toglie quasi nulla.
+  - Le gemelle (correzione del primo resoconto, che leggeva l'ultima colonna come distanza fra le due copie: è il
+    numero di mosse dalla nascita della parola). Le due copie che si annullano nascono nello stesso nodo come figlie
+    dello stesso antenato (2.576 coppie su 2.576), una o due mosse prima dell'incontro, e si incontrano in un nodo
+    che esisteva già alla separazione (94 %), con la stessa traslazione (tutte). Fra le due nascite passano in mediana
+    190.772 composizioni: la seconda copia nasce quando arriva tardi un altro arco nel nodo dell'antenato; dopo, si
+    annulla in circa 213 composizioni. Le gemelle non fanno copie mentre aspettano. Anticipare le annichilazioni
+    toglierebbe circa 3 composizioni per annichilazione: circa l'1 % del lavoro.
+  - Da dove vengono le copie: il 93,7 % dei 1.991.938 residui discende da 10 parole nate nelle prime 1.717
+    composizioni (fase β), il 99,8 % da 30. Due forme: alberi larghi e bassi (la parola 2176, non di sole w: 772.113
+    copie, profondità fino a 81; la 2178: 220.581) e catene lunghe di parole di sole w (112, 117, 122: circa 140.000
+    copie ciascuna, profondità fino a 4.666). Una copia ha 1 figlio nel 50 % dei casi, nessuno nel 33 %, 3 o più nel
+    16,5 % (al massimo 5): metà dei figli nasce da queste moltiplicazioni, in 327.631 nodi diversi con circa 3 figli
+    ciascuno, senza nodi che concentrano. I nodi dove le copie si moltiplicano sono nati dai trasporti stessi: ogni
+    trasporto crea un nodo, che diventa il punto dove gli arrivi successivi si ramificano.
+  - Lettura: in BOHM due operatori che si incrociano si scambiano di posto sul filo, senza creare un punto di
+    interazione nuovo; in DVR ogni incrocio crea un nodo (Proposizione 1 di `combustioni.md`: i due residui non sono
+    vuoti). La variante che può contare è quella in cui un incrocio non crea un nodo: un trasporto pigro, la parola
+    alta passa accumulando la traslazione D e viene composta solo quando qualcuno la legge. Né far incontrare prima
+    le gemelle né condividere la rappresentazione cambiano molto.
 
 ## Repository
 

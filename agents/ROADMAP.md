@@ -108,11 +108,14 @@ Le voci sulla fusione qui sopra passano a questo filone.
       (ibrido DVR più nodi di controllo, passo locale). Dentro DVR l'alternativa leggera sono le regole SR di Marco:
       un passo simile ad ADDREV che fa incontrare subito le copie destinate ad annichilarsi.
 - [x] Misura (cloud, copia strumentata 08e989a + `OUTPUT/speculative-safe/depth-lineage-instrumentation.diff`,
-      2026-12-30, MEMORY): dd3 I I fra 150.000 e 1 M composizioni, 99,6 % trasporti. Con ADDREV una parola passa per
-      lo stesso nodo su archi diversi 1,01 volte (1,40 senza): condividere nel nodo non toglie quasi nulla. Ogni
-      arrivo dà circa 3 trasporti (le copie); un'annichilazione ogni circa 320 trasporti, al 98 % fra copie della
-      stessa origine, separate in media da 155 trasporti (fra 128 e 255 nel 92 %). Il guadagno sta nel far
-      incontrare prima le copie gemelle (SR, variante 2), non nel condividere la rappresentazione.
+      analisi in `OUTPUT/speculative-safe/twins/`, 2026-12-30, MEMORY): dd3 I I fra 150.000 e 1 M composizioni, 99,6 %
+      trasporti. Condividere nel nodo non toglie quasi nulla (una parola passa per lo stesso nodo 1,01 volte con
+      ADDREV). Le gemelle che si annullano nascono nello stesso nodo e si incontrano una o due mosse dopo, in un nodo
+      già esistente: anticiparle vale circa l'1 %. Il 94 % delle copie discende da 10 parole nate nella fase β; si
+      moltiplicano per circa 3 in nodi sempre nuovi, creati dai trasporti stessi.
+- [ ] Trasporto pigro: un incrocio che non crea un nodo (la parola alta passa accumulando la traslazione D e si
+      compone solo quando qualcuno la legge), l'analogo dello scambio di posto di due operatori in BOHM. Da definire e
+      dimostrare; prima misurare quante copie delle 10 parole vengono mai lette (composizioni attive nei loro alberi).
 - [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
 
 ### Termini di ELL e LLL (dal 2026-12-30)
