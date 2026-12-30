@@ -698,6 +698,25 @@ Dove stanno le cose:
   seminodo; cambia solo l'ordine fra seminodi diversi allo svuotamento di hold. Nel cloud dd5 con hold: a NP 1
   stesse composizioni (1.068.759), a NP 4 134 famiglie, 0 nodi caldi, fsink senza errori. `scripts/test_classes.sh`
   con `PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e 8): 45 test, 0 FAIL.
+- Dopo la patch 0012 su iulia (2026-12-30, `OUTPUT/prova-profilo-20261230-052512`, `iulia-20261230-053432`):
+  `HoldFlush` e `sink_flush` spariscono dal profilo; a NP 127 mancanze di cache da 28-30 a 7,8-8,9 ogni 1000
+  istruzioni (1,9 a NP 1), istruzioni per ciclo 1,52-1,65 (2,66 a NP 1); in cima Open MPI (vader progress circa
+  10 %, `recv_req_start` 6 %, `sendi` 3,4 %), `FunInteraction` e `RevFilterAdd` circa 6 % ciascuna, `memmove` 5 %,
+  `table_iget` 3-4 %, allocazioni circa 4 %, vdso 2-2,7 % (gli orologi delle misure). Con la pausa il tempo utile a
+  NP 127 scende da 272 a 250 s e il tempo occupato per rank da 10,9 a 9,9 s. Senza pausa, 3 run: spin 95,8/95,9/98,4 s
+  con 721/804/690 M composizioni (0,119-0,143 s per milione, prima 0,145-0,153); `PELCR_BATCH=16` 94,3/98,8/91,4 s con
+  710/696/683 M (0,133-0,142, prima 0,140-0,143). Per composizione circa il 10 % meglio, ma questo giro ha fatto più
+  composizioni: in parallelo il lavoro supera il sequenziale (629 M) del 3-28 %. A NP 127 un rank lavora circa 6 s
+  su 96: il tempo è la latenza della catena critica, non il lavoro.
+- Giro di un ciclo del backend (patch 0013, `channel.c`): il frontend stampa `backend loop`, le iterazioni per rank
+  (con e senza azioni) e il tempo utile diviso per le iterazioni. Nel cloud (dd5, NP 4 su 2 core) 2,7 µs per giro
+  senza pausa, 38 µs con la pausa.
+- Test generale (Marco, 2026-12-30): provare tutti gli esempi e, se i miglioramenti sono stabili, fissare la
+  configurazione in `addrev-frontend` (il ramo principale). `scripts/prova-generale.sh` (patch 0013) lancia
+  `prova-hold.sh` in fsink per ogni termine e NP e raccoglie una tabella: mediana, intervallo, tempo per milione di
+  composizioni, verdetto contro la prima configurazione ('better' solo se la mediana è più bassa e i run non si
+  sovrappongono). Per default dd5, dd6, dd7, dd5II, dd6II, dd7II a NP 1, 16, 64, 127, configurazioni base (hold),
+  spin, spinb16, 3 run.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 

@@ -840,6 +840,10 @@ sink_pending(void) {
    sends the frontend the last of those ends minus the start, and the busy time per rank (mean and largest).
    The clock is the time of day: the ranks of one machine read the same clock. */
 static double serve_term_start = -1.0, serve_last_work = 0.0, serve_busy = 0.0;
+/* the iterations of ServeLoop in the term, and those that processed actions (2026-12-30): the useful time
+   over the iterations of a rank is the cost of one turn of the loop, the floor of the latency of a hop when
+   the ranks are mostly idle (dd7 at 127 ranks: about 6 s of work per rank in 96 s) */
+static long serve_iterations = 0, serve_work_iterations = 0;
 
 static double
 serve_clock(void) {
@@ -889,6 +893,9 @@ serve_counters(long *c) {
 	c[28] = c[27];                         /* the largest over the ranks */
 	serve_last_work = serve_busy = 0.0;
 	LatencyCounters(c + 29);               /* PELCR_LATENCY: summed over the ranks */
+	c[29 + LATENCY_COUNTERS] = serve_iterations;          /* summed over the ranks */
+	c[30 + LATENCY_COUNTERS] = serve_work_iterations;
+	serve_iterations = serve_work_iterations = 0;
 	eot_alone = eot_with_edge = 0;
 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
 	addrev_compositions = failed_compositions = 0;
@@ -901,7 +908,7 @@ serve_counters(long *c) {
 	table_init(BookTable[size]);
 }
 
-#define SERVE_COUNTERS (29 + LATENCY_COUNTERS)
+#define SERVE_COUNTERS (31 + LATENCY_COUNTERS)
 
 static void
 serve_term_end(void) {
@@ -924,6 +931,8 @@ serve_term_end(void) {
 	/* the useful time of the term: from its first actions to the last useful step of any rank */
 	total[26] = ((total[26] > 0) && (serve_term_start > 0.0)) ? total[26] - (long)(serve_term_start * 1e6) : 0;
 	total[27] /= size;
+	total[29 + LATENCY_COUNTERS] /= size; /* per rank */
+	total[30 + LATENCY_COUNTERS] /= size;
 	serve_term_start = -1.0;
 	ch_put_block(CH_STATS, SERVE_COUNTERS, total, (long)sizeof(total));
 	printf("(%d) term over: %ld compositions, %ld family reductions, %ld hot nodes left (%ld messages of closed "
@@ -1080,7 +1089,9 @@ ServeLoop(int port) {
 				   and the ranks waiting for them with it (FunInteraction without actions only sends) */
 				FunInteraction();
 			}
+			serve_iterations++;
 			if (processed_actions != before) { /* a useful step: its end, and its time */
+				serve_work_iterations++;
 				t1 = serve_clock();
 				serve_busy += t1 - t0;
 				serve_last_work = last_activity = t1;
@@ -1241,6 +1252,10 @@ frontend_term(void) {
 		snprintf(who, sizeof(who), "(%d) backend", rank);
 		LatencyPrint(who, backend_counters + 29);
 	}
+	if (backend_counters[29 + LATENCY_COUNTERS] > 0)
+		printf("(%d) backend loop        :  %ld iterations per rank, %ld with actions; %.2f us per iteration over the useful time\n",
+		       rank, backend_counters[29 + LATENCY_COUNTERS], backend_counters[30 + LATENCY_COUNTERS],
+		       1e6 * 1e-6 * backend_counters[26] / backend_counters[29 + LATENCY_COUNTERS]);
 	printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 	printf("(%d) cold nodes          :  %ld\n", rank, cold_nodes);
 	printf("(%d) edge compositions   :  %ld (backend)\n", rank, backend_counters[0]);

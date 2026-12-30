@@ -49,8 +49,12 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       e la riduzione di lavoro e profondità (safe, fusione).
 - [x] Costo di un'azione in parallelo, profilo su iulia (2026-12-30, MEMORY): a NP 127 `HoldFlush` e `sink_flush`
       prendevano quasi un terzo dei cicli scorrendo tabelle intere a ogni svuotamento; corretto nella patch 0012.
-- [ ] iulia, dopo la patch 0012: `MPIRUNFLAGS="--bind-to core --map-by core" scripts/prova-profilo.sh` di nuovo
-      (deve sparire `HoldFlush` dalla cima), e dd7 NP 127 spin e b16, 3 run (riferimento 97,7 e 93,6 s).
+- [x] iulia, dopo la patch 0012 (2026-12-30, MEMORY): `HoldFlush` e `sink_flush` spariti dal profilo, circa il 10 %
+      in meno per composizione; spin 95,9 s, b16 94,3 s (dentro la dispersione).
+- [ ] Test generale prima di fissare i default in `addrev-frontend` (Marco): su iulia `scripts/prova-generale.sh`
+      (prestazioni, dd5-dd7 e dd5II-dd7II a NP 1, 16, 64, 127) e `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16
+      CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh` (correttezza). Poi decidere: quali default
+      (`PELCR_HOLD`, `PELCR_SERVE_SLEEP`, `PELCR_BATCH`) e come portare `speculative-safe` in `addrev-frontend`.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
