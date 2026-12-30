@@ -788,6 +788,15 @@ Dove stanno le cose:
   `addrev-frontend`: `PELCR_HOLD=1` e `PELCR_SERVE_SLEEP=0`; `PELCR_BATCH=16` solo con più rank e dopo una conferma
   legata ai core. Il 2026-12-30 alle 11:32 su iulia parte dd8 a NP 127 legato ai core (spin, limite 4 ore,
   `OUTPUT/prova-hold/iulia-20261230-113253`).
+- dd8 a NP 127 su iulia (2026-12-30 11:32, `~/PELCR-hold-test/OUTPUT/prova-hold/iulia-20261230-113253`, HEAD
+  a9e92c5: le patch 0016-0021 non toccano i sorgenti C; fsink, `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0`, `--bind-to core
+  --map-by core`): 2.639,6 s di tempo utile, 524 famiglie, 19.091.448.704 composizioni, 654,4 GB di picco, nessun
+  nodo caldo rimasto, protocollo OK. Le famiglie seguono la serie cubica di dd-n (14, 34, 72, 134, 226, 354, 524: le
+  differenze terze sono 6). La stima era circa 18 G composizioni a 1 rank e 0,5-0,6 TB: a 127 rank il lavoro è il 6 %
+  in più, come su dd7. 0,138 s per milione di composizioni, come dd7 a 127 legato ai core (0,119-0,143): un termine
+  30 volte più pesante non scala meglio. Con circa 140 M livelli della catena critica (stima) il tempo corrisponde a
+  circa 19 µs per livello (dd7: 16 µs), cioè al limite catena critica × latenza; lo speedup atteso è intorno a 3
+  (1 rank stimato in 2-2,5 ore), da misurare.
 - Condividere gli sharing operator, misura (cloud, 2026-12-30). Copia strumentata (base 08e989a, diff in
   `OUTPUT/speculative-safe/depth-lineage-instrumentation.diff`, non nel repo): a ogni composizione un trasporto è
   riconosciuto dal prodotto (un residuo è l'altro ingresso invariato, l'altro è il primo ingresso traslato); ogni
