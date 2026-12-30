@@ -678,6 +678,12 @@ Dove stanno le cose:
 - Con tutte le varianti un salto della catena critica resta intorno a 20 µs: le opzioni spostano il tempo fra
   buffer, viaggio e coda senza ridurre il totale. Il costo di un'azione in parallelo è circa 1,45 µs a NP 127 (8 s
   occupati per rank su circa 5,5 M azioni) contro 0,33 µs a 1 rank: è la leva che resta, insieme alla profondità.
+- Costo di un'azione in parallelo (scelta di Marco, 2026-12-30): `scripts/prova-profilo.sh` (patch 0011) avvia un
+  backend, gli fa calcolare il termine e dopo `DELAY` secondi attacca `perf` ad alcuni rank per `DURATION` secondi:
+  `perf stat` (cicli, istruzioni, cache, LLC e dTLB, in spazio utente) e `perf record` con il grafo delle chiamate,
+  poi `perf report` in testo; lo stesso con NP=1. Per default con la pausa del ciclo, così perf vede il lavoro e non
+  il ciclo vuoto. Il riepilogo dà istruzioni per ciclo e mancanze ogni 1000 istruzioni per rank, e le funzioni più
+  pesanti. Serve `perf_event_paranoid` a 2 o meno.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 
