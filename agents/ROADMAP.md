@@ -51,6 +51,11 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       prendevano quasi un terzo dei cicli scorrendo tabelle intere a ogni svuotamento; corretto nella patch 0012.
 - [x] iulia, dopo la patch 0012 (2026-12-30, MEMORY): `HoldFlush` e `sink_flush` spariti dal profilo, circa il 10 %
       in meno per composizione; spin 95,9 s, b16 94,3 s (dentro la dispersione).
+- [ ] dd8 (`pelcrexamples/dd8.plcr`, 2026-12-30, nessuna misura finora): stima con hold, crescendo come da dd6 a dd7,
+      circa 18 G composizioni, 2 ore circa a 1 rank, 0,5-0,6 TB di memoria (dd7: 19,5 GB a 1 rank, 35-41 GB a 127),
+      circa 140 M livelli della catena critica e un parallelismo medio intorno a 140. Riferimento su iulia:
+      `FILE=dd8.plcr NP=1 REPS=1 MODES=fsink NOGATE=1 LIMIT=14400 CONFIGS="base|PELCR_HOLD=1" scripts/prova-hold.sh`
+      e lo stesso a NP 127 con `CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0"`, legati ai core.
 - [ ] Test generale prima di fissare i default in `addrev-frontend` (Marco): su iulia `scripts/prova-generale.sh`
       (prestazioni, dd5-dd7 a NP 1, 16, 64, 127) e `PELCR_HOLD=1 PELCR_SERVE_SLEEP=0 PELCR_BATCH=16
       CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh` (correttezza). Poi decidere: quali default
