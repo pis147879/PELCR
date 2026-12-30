@@ -660,6 +660,24 @@ Dove stanno le cose:
   `maxTick` adattivo, scansioni, svuotamento a fine lotto) e `push_now` spedisce direttamente.
   `scripts/test_classes.sh` con `PELCR_AGG_WINDOW=1 PELCR_HOLD=1` (A, B, C a NP 1, 2, 4, REV 0 e 1, stress a NP 4 e
   8): 45 test, 0 FAIL.
+- dd7 con hold nel backend su iulia, NP 127, legati ai core (2026-12-30, tempo utile): spin senza flag di vader 99,1,
+  98,5, 101,2 s (mediana 99,1); con i flag 103,6, 105,2, 104,0 (104,0: +5 %). Il 120,5 della batteria 0008 era un run
+  anomalo, quindi il guadagno di `lnowb64` visto lì non c'era. Senza vader, 2 run: `PELCR_BATCH=16` 105,3 e 100,5;
+  invio immediato con `PELCR_AGG_TICK=1 PELCR_AGG_SCAN=1` 105,4 e 103,7; `lnowb64` 105,5 e 104,7; immediato con
+  `PELCR_BATCH=16` 116,4 e 107,3. Tutte queste avevano anche `PELCR_LOCAL_NOW=1`, quindi l'effetto di invio immediato
+  e lotti corti senza `PELCR_LOCAL_NOW` non è misurato. Le composizioni variano fra 650 e 740 M da un run all'altro a
+  127 rank. Per ora la configurazione migliore è `PELCR_SERVE_SLEEP=0` da solo, senza i flag di vader: 2,9 volte il
+  backend a 1 rank (283 s) e 2,2 volte il local sequenziale (216 s).
+- NP 127 senza `PELCR_LOCAL_NOW`, 3 run ciascuna (2026-12-30, `iulia-20261230-011419`; tempo utile, composizioni):
+  spin 97,7/99,8/93,3 s con 653/654/643 M; `PELCR_AGG_WINDOW=1` 106,1/107,7/96,7 s con 744/734/693 M;
+  `PELCR_BATCH=16` 100,8/91,5/93,6 s con 706/654/652 M. Il tempo segue le composizioni, che cambiano con l'ordine
+  degli arrivi (ADDREV dipende dall'ordine). Per milione di composizioni: spin 0,145-0,153 s, invio immediato
+  0,140-0,147, lotti di 16 0,140-0,143. L'invio immediato accorcia il salto ma fa circa il 13 % di lavoro in più,
+  quindi perde: l'aggregazione resta. I lotti di 16 sono il 4 % meglio di spin in mediana (93,6 contro 97,7), ma
+  dentro la dispersione. I confronti vanno letti anche come tempo per composizione.
+- Con tutte le varianti un salto della catena critica resta intorno a 20 µs: le opzioni spostano il tempo fra
+  buffer, viaggio e coda senza ridurre il totale. Il costo di un'azione in parallelo è circa 1,45 µs a NP 127 (8 s
+  occupati per rank su circa 5,5 M azioni) contro 0,33 µs a 1 rank: è la leva che resta, insieme alla profondità.
 - Decisione di Marco (2026-12-28): la lettera fusa convive con `L_RUN`, distinta da un bit nel payload; le
   catene di una w ripetuta restano `L_RUN`, le altre corse vanno nella tabella delle fusioni.
 

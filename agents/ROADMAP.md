@@ -41,10 +41,14 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       altro rank costa circa 21 µs (viaggio 11,5), un messaggio al rank stesso aspetta 27 µs.
 - [x] iulia, messaggi al rank stesso subito in coda e flag di vader (patch 0008, 2026-12-30, MEMORY): NP 127 con
       `PELCR_LOCAL_NOW=1 PELCR_BATCH=64` 102,6 s contro 120,5 di spin nello stesso giro; a NP 64 tutte 120 s.
-- [ ] iulia, NP 127: spin con e senza flag di vader (3 run ciascuno: quanto è rumore il 97,3 contro 120,5), poi
-      `lnowb64`, `agg1` (`PELCR_AGG_WINDOW=1`), `agg1b16` (con `PELCR_BATCH=16`), `agg1nolocal` (senza
-      `PELCR_LOCAL_NOW`), 2 run ciascuna, con `PELCR_LATENCY=1`. Poi a NP 16 e 64. Se `PELCR_AGG_WINDOW=1` vince,
-      togliere l'impianto dell'aggregazione.
+- [x] iulia, NP 127 (2026-12-30, MEMORY): spin 99,1 s senza flag di vader, 104,0 con; le varianti con
+      `PELCR_LOCAL_NOW=1` (lotti di 16, invio immediato, lotti di 64) fra 102,9 e 111,9 s.
+- [x] iulia, NP 127, 3 run ciascuna, senza `PELCR_LOCAL_NOW` (2026-12-30, MEMORY): spin 97,7 s, invio immediato
+      106,1 (13 % di composizioni in più: l'aggregazione resta), lotti di 16 93,6 (dentro la dispersione).
+      `PELCR_LOCAL_NOW` resta spento. Le opzioni del ciclo sono esaurite: restano il costo per azione in parallelo
+      e la riduzione di lavoro e profondità (safe, fusione).
+- [ ] Costo di un'azione in parallelo (circa 4,4 volte il sequenziale a NP 127): profilo con `perf` su iulia, se
+      disponibile, di un rank a NP 127 e del run a 1 rank.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
 - [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
