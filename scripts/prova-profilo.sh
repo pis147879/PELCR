@@ -9,7 +9,7 @@
 #
 #   FILE      the term (dd7.plcr)
 #   NPS       the sizes of the backend ("127 1")
-#   CONFIG    the PELCR variables, comma separated (PELCR_HOLD=1: with the pause of the loop, a rank with nothing
+#   CONFIG    the PELCR variables, comma separated (PELCR_HOLD=1,PELCR_SERVE_SPIN=0: with the pause of the loop, a rank with nothing
 #             to do sleeps and perf sees only its work and its polling; with PELCR_SERVE_SLEEP=0 it would see
 #             mostly the empty loop, since at 127 ranks a rank works about 8 % of the time)
 #   RANKS     the ranks followed when NP > 1 ("1 63 126"; rank 0 is the gateway); with NP=1 rank 0
@@ -23,7 +23,7 @@ set -u
 cd "$(dirname "$0")/.."
 FILE=${FILE:-dd7.plcr}
 NPS=${NPS:-127 1}
-CONFIG=${CONFIG:-PELCR_HOLD=1}
+CONFIG=${CONFIG:-PELCR_HOLD=1,PELCR_SERVE_SPIN=0}
 RANKS=${RANKS:-1 63 126}
 DELAY=${DELAY:-20}
 DURATION=${DURATION:-30}

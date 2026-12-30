@@ -674,7 +674,8 @@ PopMessage(struct messaggio *m, struct mbuffer *l) {
    another one.  A message whose weight is allocated is pushed once: the copy in the queue, the
    record, or the kept copy (PELCR_HOLD) takes its weight. */
 
-/* PELCR_HOLD=1: hold the last edge toward each seminode (experimental, off by default, 2026-12-27).
+/* PELCR_HOLD: hold the last edge toward each seminode (2026-12-27; on by default since 2026-12-30, after the general
+   test on iulia and test_classes on godel; PELCR_HOLD=0 turns it off).
    A unary edge B (v -> n) is contracted by ADDREV only when it arrives at n as EOTADD_TAG, its EOT
    with it (rev.c, RevFilterAdd).  Its source attaches the EOT to an edge only within the combustion
    that discharges it (Discharge in combustion.c); an edge sent by an earlier combustion, or an EOT
@@ -725,9 +726,11 @@ int
 HoldOn(void) {
 	if (hold_on < 0) {
 		const char *v = getenv("PELCR_HOLD");
-		hold_on = (v != NULL && v[0] != '\0' && v[0] != '0');
-		if (hold_on && rank == 0)
-			printf("(%d) PELCR_HOLD=1: the last edge toward each seminode waits for its EOT (experimental)\n", rank);
+		hold_on = (v == NULL) ? 1 : (v[0] != '\0' && v[0] != '0'); /* on unless PELCR_HOLD=0 (or empty) */
+		if (rank == 0)
+			printf("(%d) PELCR_HOLD=%d: %s\n", rank, hold_on,
+			       hold_on ? "the last edge toward each seminode waits for its EOT (the default)"
+			               : "every edge leaves at once (PELCR_HOLD=0)");
 	}
 	return hold_on;
 }

@@ -8,7 +8,8 @@
 #   GRAPHS=expexp3bis NP=4 CONFIGS="spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0" scripts/prova-inputs.sh
 #
 #   GRAPHS   names in pelcrexamples/inputs (default: every .plcr there)
-#   CONFIGS  "label|VAR=value,VAR=value ..." (default: rev0, rev, hold)
+#   CONFIGS  "label|VAR=value,VAR=value ..." (default: rev0, rev, hold; PELCR_HOLD is on by default since
+#            2026-12-30, so rev0 and rev say PELCR_HOLD=0)
 #   NP (1)   LIMIT seconds for a run (120)   LOGMAX_KB largest file a run may write (1048576: a syntax error
 #            loops on stderr); the statistics logs of LOGS/ are off (PELCR_DISABLE_STATS_LOGS=1, as for exp4
 #            they pass 1 GB in three minutes and the limit would stop the run)
@@ -19,7 +20,7 @@ set -u
 cd "$(dirname "$0")/.."
 DIR=pelcrexamples/inputs
 GRAPHS=${GRAPHS-$(cd $DIR && ls *.plcr | sed 's/\.plcr$//' | tr '\n' ' ')}
-CONFIGS=${CONFIGS-rev0|PELCR_REV=0 rev|PELCR_REV=1 hold|PELCR_REV=1,PELCR_HOLD=1}
+CONFIGS=${CONFIGS-rev0|PELCR_REV=0,PELCR_HOLD=0 rev|PELCR_REV=1,PELCR_HOLD=0 hold|PELCR_REV=1,PELCR_HOLD=1}
 NP=${NP-1}
 LIMIT=${LIMIT-120}
 LOGMAX_KB=${LOGMAX_KB-1048576}

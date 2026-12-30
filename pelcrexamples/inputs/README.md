@@ -9,9 +9,12 @@ dell'a capo finale. I contenuti sono copiati byte per byte; cambiano solo alcuni
 PELCR non apre un `.gml` da solo: lo carica il comando `#gml` dentro un `.plcr`. Per ogni `x.gml` c'e' un
 `x.plcr` di due righe (`#gml "inputs/x.gml"` e `#quit ;`). Il percorso e' relativo a `pelcrexamples`:
 
+Dal 2026-12-30 ADDREV e hold sono attivi per default: `make run FILE=inputs/x.plcr` è la configurazione "ADDREV +
+hold" della tabella; per i pesi atomici `PELCR_REV=0 PELCR_HOLD=0`, per ADDREV senza hold `PELCR_HOLD=0`.
+
 ```
 make run FILE=inputs/expexp3bis.plcr
-PELCR_REV=1 PELCR_HOLD=1 make run FILE=inputs/dd4.plcr
+PELCR_REV=0 PELCR_HOLD=0 make run FILE=inputs/dd4.plcr
 scripts/prova-inputs.sh                                    # tutti, con rev0, rev e hold
 GRAPHS="expexp3bis expnew dd4" LIMIT=600 scripts/prova-inputs.sh
 ```

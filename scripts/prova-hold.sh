@@ -9,20 +9,21 @@
 # a frontend), the wall time of the launcher, the peak memory of the PELCR processes.
 #
 # A configuration is "label|VAR=value,VAR=value" (no spaces): the variables go to the processes of the run (the
-# ranks and the frontend).  One variable at a time against "default|".  PELCR_HOLD=1 is the policy that
-# keeps the last edge toward each seminode until its EOT (distribution.c), off by default.
+# ranks and the frontend).  One variable at a time against "default|".  PELCR_HOLD is the policy that
+# keeps the last edge toward each seminode until its EOT (distribution.c), on by default since 2026-12-30
+# (PELCR_HOLD=0 turns it off).
 #
 # Gate: before the repetitions, one run of GATE_CONFIG in fsink at NP; the battery goes on only if it
 # completes with GATE_FAMILIES families, no hot node left, no fault of the protocol, and a computation
 # time of at most GATE_MAX seconds.
 #
 # Usage, from the root of the repository (iulia: Makefile.iulia gives the MPI options):
-#   scripts/prova-hold.sh                                        dd6, NP 256, default and PELCR_HOLD=1, 3 runs
+#   scripts/prova-hold.sh                                        dd6, NP 256, PELCR_HOLD=0 and default, 3 runs
 #   CONFIGS="default| onepref2|PELCR_ONEPREF=2 place0|PELCR_PLACE=0 ratio10|PELCR_PLACE_RATIO=10 \
 #            cap4|PELCR_REV_CAP=4 aggflush0|PELCR_AGG_FLUSH=0" REPS=5 scripts/prova-hold.sh
 #   FILE=dd5.plcr NP=16 REPS=5 scripts/prova-hold.sh
 # Variables (default): FILE (dd6.plcr)  NP (256)  REPS (3)  MODES ("local fsink")
-#   CONFIGS ("default| hold|PELCR_HOLD=1")  GATE_CONFIG (hold|PELCR_HOLD=1)  GATE_MAX (88)
+#   CONFIGS ("nohold|PELCR_HOLD=0 default|")  GATE_CONFIG (hold|PELCR_HOLD=1)  GATE_MAX (88)
 #   GATE_FAMILIES (226 for dd6.plcr)  NOGATE (0)  LIMIT (600 s for a run)  PORT (7470)
 #   OUT (OUTPUT/prova-hold/<host>-<date>)  NOBUILD (0)  MPIRUNFLAGS: passed on if set.
 # Output: $OUT/results.csv (one row per run), $OUT/summary.txt (median, min, max, spread for each
@@ -35,7 +36,7 @@ FILE=${FILE:-dd6.plcr}
 NP=${NP:-256}
 REPS=${REPS:-3}
 MODES=${MODES:-local fsink}
-CONFIGS=${CONFIGS:-default| hold|PELCR_HOLD=1}
+CONFIGS=${CONFIGS:-nohold|PELCR_HOLD=0 default|}
 GATE_CONFIG=${GATE_CONFIG:-hold|PELCR_HOLD=1}
 GATE_MAX=${GATE_MAX:-88}
 case "$FILE" in dd6.plcr) GATE_FAMILIES=${GATE_FAMILIES:-226};; dd5.plcr) GATE_FAMILIES=${GATE_FAMILIES:-134};; *) GATE_FAMILIES=${GATE_FAMILIES:-};; esac

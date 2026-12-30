@@ -9,13 +9,14 @@
 #
 #   TERMS    dd2s dd2II dd3 dd4 p222s p33s p44s p2222II p333 p44 (the terms of Safe-PELCR,
 #            code/speculative/measure.py), or files of pelcrexamples/
-#   CONFIGS  "label|VAR=value,VAR=value ..." (default: rev0, rev, hold, rev-noruns, hold-noruns)
+#   CONFIGS  "label|VAR=value,VAR=value ..." (default: rev0, rev, hold, rev-noruns, hold-noruns; PELCR_HOLD is on
+#            by default since 2026-12-30, so the configurations without hold say PELCR_HOLD=0)
 #   OUT      OUTPUT/prova-spec-<date>; LOOP (1000000000)
 # Writes $OUT/spec.csv and $OUT/summary.txt; exit status 1 if a run differs.
 set -u
 cd "$(dirname "$0")/.."
 TERMS=${TERMS-dd2s dd2II dd3 dd4 p222s p33s p44s p2222II p333 p44}
-CONFIGS=${CONFIGS-rev0|PELCR_REV=0 rev|PELCR_REV=1 hold|PELCR_REV=1,PELCR_HOLD=1 rev-noruns|PELCR_REV=1,PELCR_RUNS=0 hold-noruns|PELCR_REV=1,PELCR_HOLD=1,PELCR_RUNS=0}
+CONFIGS=${CONFIGS-rev0|PELCR_REV=0,PELCR_HOLD=0 rev|PELCR_REV=1,PELCR_HOLD=0 hold|PELCR_REV=1,PELCR_HOLD=1 rev-noruns|PELCR_REV=1,PELCR_HOLD=0,PELCR_RUNS=0 hold-noruns|PELCR_REV=1,PELCR_HOLD=1,PELCR_RUNS=0}
 OUT=${OUT-OUTPUT/prova-spec-$(date +%Y%m%d-%H%M%S)}
 LOOP=${LOOP-1000000000}
 mkdir -p "$OUT/terms"

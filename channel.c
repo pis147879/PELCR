@@ -1045,15 +1045,16 @@ void
 ServeLoop(int port) {
 	const char *v = getenv("PELCR_SERVE_SLEEP");
 	int serve_sleep = (v != NULL) ? atoi(v) : 20; /* microseconds of pause when a rank has nothing to do */
-	/* PELCR_SERVE_SPIN=us (default 0): after its last useful step a rank goes on looking for messages without
-	   pausing for that long, then pauses as above (2026-12-29: on dd7 with hold, no pause at all halves the time
-	   at 16 and 64 ranks; a window keeps the gain on the short gaps of the critical path without holding a core
-	   through the long ones, when the ranks are more than the cores) */
-	double serve_spin = ((v = getenv("PELCR_SERVE_SPIN")) != NULL && atof(v) > 0.0) ? 1e-6 * atof(v) : 0.0;
+	/* PELCR_SERVE_SPIN=us (default 2000 since 2026-12-30, 0 turns it off): after its last useful step a rank goes on
+	   looking for messages without pausing for that long, then pauses as above (2026-12-29: on dd7 with hold, no
+	   pause at all halves the time at 16 and 64 ranks, and a window of 2000 us is as good; it keeps the gain on the
+	   short gaps of the critical path and does not hold the cores of a backend with nothing to do, which never
+	   ends; PELCR_SERVE_SLEEP=0 never pauses) */
+	double serve_spin = ((v = getenv("PELCR_SERVE_SPIN")) != NULL) ? ((atof(v) > 0.0) ? 1e-6 * atof(v) : 0.0) : 2e-3;
 	double last_activity = 0.0;
 
 	principal_rank = -1; /* the root of a term is in its frontend */
-	if ((rank == CH_GATEWAY) && ((serve_sleep != 20) || (serve_spin > 0.0)))
+	if ((rank == CH_GATEWAY) && ((serve_sleep != 20) || (serve_spin != 2e-3)))
 		printf("(%d) backend: a rank with nothing to do pauses %d us (PELCR_SERVE_SLEEP), %.0f us after its last useful "
 		       "step (PELCR_SERVE_SPIN)\n", rank, serve_sleep, 1e6 * serve_spin);
 	OpenFileInitStruct();

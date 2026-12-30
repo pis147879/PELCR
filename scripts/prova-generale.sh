@@ -11,7 +11,8 @@
 #   FILES     the terms ("dd5.plcr dd6.plcr dd7.plcr"; dd3II and the larger dd-n I I do not end)
 #   NPS       the sizes of the backend ("1 16 64 127"); 127 ranks and the frontend fill the 128 cores of iulia
 #   CONFIGS   as for prova-hold.sh; the first is the reference
-#             ("base|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0 spinb16|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=16")
+#             ("default| pause|PELCR_SERVE_SPIN=0 spin|PELCR_SERVE_SLEEP=0"; since 2026-12-30 the default is
+#             PELCR_HOLD=1 with PELCR_SERVE_SPIN=2000, and pause is the backend of before: hold, pause of 20 us)
 #   REPS      runs per configuration (3); LIMIT seconds for a run (900)
 #   MPIRUNFLAGS (--bind-to core --map-by core); OUT (OUTPUT/prova-generale-<date>)
 # Every command is printed (by prova-hold.sh).  The table is $OUT/summary.txt, the rows $OUT/all.csv.
@@ -19,7 +20,7 @@ set -u
 cd "$(dirname "$0")/.."
 FILES=${FILES-dd5.plcr dd6.plcr dd7.plcr}
 NPS=${NPS-1 16 64 127}
-CONFIGS=${CONFIGS-base|PELCR_HOLD=1 spin|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0 spinb16|PELCR_HOLD=1,PELCR_SERVE_SLEEP=0,PELCR_BATCH=16}
+CONFIGS=${CONFIGS-default| pause|PELCR_SERVE_SPIN=0 spin|PELCR_SERVE_SLEEP=0}
 REPS=${REPS-3}
 LIMIT=${LIMIT-900}
 MPIRUNFLAGS=${MPIRUNFLAGS-"--bind-to core --map-by core"}

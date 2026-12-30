@@ -797,6 +797,21 @@ Dove stanno le cose:
   30 volte più pesante non scala meglio. Con circa 140 M livelli della catena critica (stima) il tempo corrisponde a
   circa 19 µs per livello (dd7: 16 µs), cioè al limite catena critica × latenza; lo speedup atteso è intorno a 3
   (1 rank stimato in 2-2,5 ore), da misurare.
+- dd8 a NP 127 con lotti di 16 (iulia, 2026-12-30 18:27, HEAD f6dbe8a, `iulia-20261230-182723`): 2.599,0 s contro
+  2.639,6 senza (−1,5 %, un run ciascuno), 18,32 G composizioni (−4 %), 632,3 GB. Tempo occupato per rank 148,7 s su
+  2.599: il 5,7 %, il resto è attesa; togliere il 4 % del lavoro non sposta il tempo, che segue la catena critica.
+- Default (2026-12-30, patch 0024). Correzione: ADDREV non era attivo per default (avevo scritto il contrario): lo
+  accendevano gli script (`prova-hold.sh` passa `PELCR_REV=1`, `run_pelcr_examples_backend.sh` anche), e hold senza
+  ADDREV non toglie nulla (dd4: 3.856.550 composizioni con e senza hold). Ora ADDREV (`PELCR_REV`), hold
+  (`PELCR_HOLD`) e `PELCR_SERVE_SPIN=2000` (niente pausa per 2 ms dopo l'ultimo passo utile, poi 20 µs) sono attivi
+  per default; `PELCR_REV=0`, `PELCR_HOLD=0`, `PELCR_SERVE_SPIN=0` li spengono. dd4 nel cloud: 52.987 composizioni per
+  default, 232.622 con `PELCR_HOLD=0`, 3.856.550 con `PELCR_REV=0`. `PELCR_BATCH=16` resta un'opzione (a 1 rank −5/−7 %,
+  con più rank nel rumore). Verifica: `test_classes` su godel con `PELCR_HOLD=1 PELCR_SERVE_SPIN=2000` (20:46, HEAD
+  3d89475, A B C a NP 1-16, REV 0 e 1): 42 PASS su 45; FAIL `brute_force` e `Crypto/pkzipBrute` perché
+  `pelcrexamples/Crypto/crypto.so` era la libreria del Mac (`invalid ELF header`; `make crypto` la credeva aggiornata),
+  e lo stress di `dd2succ` per 2 run su 120 in cui la riga `Result:  256` del rank 0 cominciava con un pezzo di riga di
+  un altro rank (stesse composizioni degli altri run; corretto in `test_classes.sh`, patch 0023). Nel cloud con i
+  default nuovi (B, C-front, C-local, stress a NP 1-2): 5 test, 0 FAIL.
 - Condividere gli sharing operator, misura (cloud, 2026-12-30). Copia strumentata (base 08e989a, diff in
   `OUTPUT/speculative-safe/depth-lineage-instrumentation.diff`, non nel repo): a ogni composizione un trasporto è
   riconosciuto dal prodotto (un residuo è l'altro ingresso invariato, l'altro è il primo ingresso traslato); ogni

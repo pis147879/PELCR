@@ -37,7 +37,8 @@
    letters (at most MAXLETTERS/2, so that BA fits): the reduction stays the same without it.  Unary:
    B is the only edge of its side of n, which it closes (EOTADD_TAG: no other edge will arrive).
    (B, ADDREV) is kept at v as an edge of its seminode with sign REVSIGN: it sends no EOT, it is
-   freed with v, and the read-back, the prints and the cold pass skip it.  PELCR_REV=1 enables it. */
+   freed with v, and the read-back, the prints and the cold pass skip it.  On by default since 2026-12-30
+   (before, PELCR_REV=1 enabled it); PELCR_REV=0 turns it off. */
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -63,7 +64,7 @@ RevEnabled(void) {
 	if (rev_enabled < 0) {
 		const char *e = getenv("PELCR_REV");
 		const char *c = getenv("PELCR_REV_CAP");
-		rev_enabled = (e != NULL && e[0] != '\0' && e[0] != '0');
+		rev_enabled = (e == NULL) ? 1 : (e[0] != '\0' && e[0] != '0'); /* on unless PELCR_REV=0 (or empty) */
 		/* the limit to the accumulation of the unary edges: a weight already longer than
 		   REVLETTERS letters is no longer optimized (BA must also fit in MAXLETTERS) */
 		rev_cap = (c != NULL) ? atoi(c) : REVLETTERS;
