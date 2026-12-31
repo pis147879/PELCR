@@ -800,6 +800,9 @@ Dove stanno le cose:
 - dd8 a NP 127 con lotti di 16 (iulia, 2026-12-30 18:27, HEAD f6dbe8a, `iulia-20261230-182723`): 2.599,0 s contro
   2.639,6 senza (−1,5 %, un run ciascuno), 18,32 G composizioni (−4 %), 632,3 GB. Tempo occupato per rank 148,7 s su
   2.599: il 5,7 %, il resto è attesa; togliere il 4 % del lavoro non sposta il tempo, che segue la catena critica.
+- Chiusura di `speculative-safe` (2026-12-31): `test_classes` su godel con il commit dei default, senza variabili e
+  con `crypto.so` ricompilato: 45 test, 0 FAIL (`OUTPUT/test-classes/godel-defaults`). Marco ha fatto avanzare
+  `addrev-frontend` fino a 7edb46e. Il ramo nuovo partirà da lì.
 - dd8 a NP 1 su iulia (2026-12-30 20:33, `iulia-20261230-203326`, HEAD f6dbe8a, fsink, `PELCR_HOLD=1` con ADDREV dallo
   script e la pausa di 20 µs): 6.850,4 s di tempo utile (1 h 54 min), 524 famiglie, 17.674.691.837 composizioni,
   432,3 GB di picco, protocollo OK; tempo occupato 5.910 s. Le stime erano 18 G composizioni, 2-2,5 ore e 0,5-0,6 TB.

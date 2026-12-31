@@ -76,12 +76,14 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
 - [x] Correttezza (godel, 2026-12-30, `PELCR_HOLD=1 PELCR_SERVE_SPIN=2000`, A B C a NP 1-16, REV 0 e 1, MEMORY): 42
       test su 45; i 3 FAIL non vengono dai default (il `crypto.so` sul godel era quello del Mac; due run di stress con
       la riga Result attaccata a quella di un altro rank, corretto in `test_classes.sh`).
-- [ ] Su godel: `rm -f pelcrexamples/Crypto/crypto.so && make crypto`, poi `CLASSES=A-const K_FILES="brute_force.plcr
-      Crypto/pkzipBrute.plcr" KG_FILES= scripts/test_classes.sh`, e lo stress con lo script corretto.
+- [x] Su godel con il commit dei default, senza variabili e con `crypto.so` ricompilato (2026-12-31,
+      `OUTPUT/test-classes/godel-defaults`): 45 test, 0 FAIL.
 - [x] Default (patch 0024, 2026-12-30): ADDREV (`PELCR_REV`), hold (`PELCR_HOLD`) e la finestra senza pausa di 2 ms
       del backend (`PELCR_SERVE_SPIN=2000`) attivi per default; `=0` li spegne. Gli script che contavano sui default
       vecchi dicono ora `PELCR_HOLD=0` o `PELCR_SERVE_SPIN=0` dove serve. I lotti di 16 restano un'opzione.
-- [ ] Chiusura del ramo (Marco, 2026-12-30): `git am` delle patch fino alla 0024; Claude prepara il commit dei default
+- [x] Chiusura del ramo (2026-12-31): `addrev-frontend` è avanzato fino a `speculative-safe` (7edb46e, il commit dei
+      default). Il lavoro successivo (safe con generatori fresh, trasporto pigro) va su un ramo nuovo da
+      `addrev-frontend`. Prima: Claude prepara il commit dei default
       (`PELCR_HOLD=1` e `PELCR_SERVE_SPIN=2000`, oppure `PELCR_SERVE_SLEEP=0` se w2000 non regge; lotti di 16 solo
       se confermati e solo con più rank); poi
       `addrev-frontend` avanza fino a `speculative-safe`. dd8 non serve per chiudere.
