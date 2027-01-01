@@ -325,3 +325,6 @@ Implementazione, test e misure: `agents/MEMORY.md`, sezione "Ramo `safe-fresh`".
   la safeness di Asperti e Chroboczek seguita durante la riduzione.
 - **Costo delle corse atomiche.** Più passi del prodotto delle corse massimali: +35 % su dd2 I I e +21 % su
   2 2 2 2 I I al limite 8, fino a 8 volte su 2 2 2 2 I I al limite 128. La strada pratica è `PELCR_SAFE=1` con R3′.
+- **dd-n su iulia** (dd5, dd6, dd7 a 1, 16, 64 e 127 rank): `PELCR_SAFE=1` è neutro. Il tempo utile sta dentro la
+  dispersione, e a 1 rank le composizioni sono le stesse. Su questi termini le catene di $w$ sono già compresse da
+  `L_RUN`: su dd5 il peso più lungo ha 4 lettere, e i passi del prodotto calano dell'1,5 %.

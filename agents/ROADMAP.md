@@ -172,9 +172,15 @@ Le voci sulla fusione qui sopra passano a questo filone.
       `prova-safe.sh` e `test_classes.sh` con `PELCR_SAFE_CHECK=1` (cloud, 45 test, 0 FAIL; MEMORY). `PELCR_SAFE=2`, `PELCR_SAFE_CLOSED=1` e
       `PELCR_SAFE_ERASE` restano esperimenti. A più rank tenere `PELCR_REV_CAP` ≤ 32: un peso fuso parte espanso e oltre
       MAXLETTERS lettere il programma si ferma.
-- [ ] Prova generale di `PELCR_SAFE=1` su iulia (prima di proporlo come default in `addrev-frontend`):
-      `FILES="dd5.plcr dd6.plcr dd7.plcr" NPS="1 16 64 127" CONFIGS="default| safe|PELCR_SAFE=1" scripts/prova-generale.sh`
-      e su godel `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh`.
+- [x] Prova generale di `PELCR_SAFE=1` su iulia (Marco, 2027-01-01 22:00, HEAD dc94a41,
+      `OUTPUT/prova-generale-20270101-220004`, tabella in MEMORY): dd5, dd6, dd7 a 1, 16, 64 e 127 rank, 3 run, 72 run
+      `ok` con le famiglie giuste. Neutro: tempo utile fra −3,5 % e +4,0 %, tutto dentro la dispersione tranne dd5 a 16
+      rank (−3,5 % su mezzo secondo); a 1 rank stesse composizioni. Su dd-n non c'è quasi niente da fondere (cloud,
+      dd5: pesi di al più 4 lettere, passi del prodotto −1,5 %).
+- [ ] Su godel `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh`. Poi la decisione di Marco sul
+      passaggio in `addrev-frontend`. Proposta: passarlo spento per default. Acceso non costa nulla su dd-n, e il
+      guadagno viene sui pesi lunghi (2 2 2 2 I I, limiti alti), dove a più rank serve prima il dizionario per coppia
+      di rank.
 - [ ] Profondità della catena critica con i limiti alti (copia strumentata di `depth-lineage-instrumentation.diff`):
       a parità di limite non cambia, perché l'esecuzione è la stessa.
 - [ ] Più rank con limiti alti: oggi un peso fuso parte espanso e oltre MAXLETTERS lettere il programma si ferma;

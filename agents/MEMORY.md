@@ -1015,6 +1015,42 @@ Dove stanno le cose:
     preso la chiave (`KEEPGRAPHS=1` li tiene). `WeightComponents` aveva un buffer fisso di 4 MAXLETTERS lettere: con
     pesi espansi più lunghi (dd3 I I al limite 128) stack smashing alla scrittura del grafo finale, trovato con
     AddressSanitizer e corretto.
+  - Prova generale di `PELCR_SAFE=1` su iulia (Marco, 2027-01-01 22:00-23:40, HEAD dc94a41; sul Mac
+    `OUTPUT/prova-generale-20270101-220004`; `FILES="dd5.plcr dd6.plcr dd7.plcr" NPS="1 16 64 127" REPS=3
+    CONFIGS="default| safe|PELCR_SAFE=1"`, frontend sink `count`, `MPIRUNFLAGS` hwthread e vader come in `info.txt`).
+    I 72 run sono `ok` con le famiglie giuste (134, 226, 354). Tempo utile in secondi (mediana di 3 run, fra
+    parentesi la variazione di safe rispetto a default) e composizioni in milioni (mediana):
+
+| termine | NP | default s | safe s | M comp. default | M comp. safe |
+|---|---:|---:|---:|---:|---:|
+| dd5 | 1 | 0,93 | 0,92 (−0,9 %) | 1,07 | 1,07 |
+| dd5 | 16 | 0,54 | 0,52 (−3,5 %, "better") | 1,09 | 1,10 |
+| dd5 | 64 | 0,55 | 0,56 (+1,6 %) | 1,12 | 1,10 |
+| dd5 | 127 | 0,64 | 0,63 (−1,4 %) | 1,10 | 1,10 |
+| dd6 | 1 | 12,16 | 12,14 (−0,1 %) | 24,48 | 24,48 |
+| dd6 | 16 | 8,06 | 8,04 (−0,3 %) | 24,9 | 25,1 |
+| dd6 | 64 | 7,04 | 7,13 (+1,3 %) | 25,7 | 25,7 |
+| dd6 | 127 | 7,58 | 7,72 (+1,8 %) | 25,7 | 28,3 |
+| dd7 | 1 | 296,3 | 293,1 (−1,1 %) | 628,9 | 628,9 |
+| dd7 | 16 | 202,6 | 206,9 (+2,1 %) | 652,5 | 649,7 |
+| dd7 | 64 | 161,8 | 168,3 (+4,0 %) | 749,2 | 705,7 |
+| dd7 | 127 | 184,6 | 187,5 (+1,5 %) | 729,6 | 722,7 |
+
+  - Lettura. Tutte le differenze sono dentro la dispersione, tranne dd5 a 16 rank (−3,5 %, run di mezzo secondo:
+    una su dodici è compatibile col caso). A 1 rank le composizioni sono identiche (dd5 1.068.759, dd6 24.478.141,
+    dd7 628.897.481), come vuole il Corollario 1. A più rank variano da run a run in entrambe le configurazioni (dd7 a
+    64 rank: default da 702 a 821 M, safe da 660 a 713 M): la mediana più bassa di safe non basta per dire di più.
+    Perché è neutro (cloud, dd5 a 1 rank fermato a 300.837 composizioni): 262 corse fuse, 136 voci (11 safe), 352
+    lettere risparmiate, 4.348 lettere attraversate in un passo, 90 copie e 116 prefissi annichilati, 0 miste; passi
+    del prodotto 607.739 contro 617.109 senza (−1,5 %); peso più lungo 4 lettere in entrambi. Su dd-n le catene di w
+    sono già compresse da `L_RUN` e non c'è quasi niente da fondere. Il guadagno dei safe resta sui pesi lunghi
+    (2 2 2 2 I I, limiti di ADDREV alti), dove a più rank serve prima il dizionario delle voci per coppia di rank.
+  - dd7 a più rank (stessi run): il tempo occupato per rank (media) è 251 s a 1 rank, 62 s a 16, 21 s a 64, 13 s a
+    127 (mediane di default; safe uguale), contro 162 s di tempo utile a 64 rank e 185 s a 127 (massimo per rank
+    27-35 s a 64). I rank sono fermi circa l'85 % del tempo utile: il limite è la catena critica, come nella sezione
+    "Limite della catena critica" del 2026-12-30. La somma dei tempi occupati cresce da 251 s a circa 1.000 s (16
+    rank), 1.380 s (64) e 1.650 s (127).
+  - Resta la batteria su godel: `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh`.
 
 ## Repository
 
