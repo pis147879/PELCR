@@ -52,6 +52,8 @@ long fz_anns = 0;            /* R3: two copies annihilated in one step */
 long fz_prefixes = 0;        /* R3': a run annihilated against a longer run that begins with it */
 long fz_opened = 0;          /* R4: dissolutions */
 long fz_closed = 0;          /* R4': zeros of a safe run closed forever (PELCR_SAFE_CLOSED) */
+long fz_closed_lift1 = 0;    /* of those, the runs of lift 1: where erasing them would change the product */
+long fz_erased = 0, fz_erased_letters = 0; /* safe runs of lift 1 erased (PELCR_SAFE_ERASE), their letters */
 long fz_mixed = 0;           /* mixed annihilations in successful products (agents/safe-fresh.md, 5) */
 long fz_mixed_pending = 0;   /* those of the product under way (symbolic.c) */
 long fz_checked = 0;         /* products checked on the expanded words (PELCR_SAFE_CHECK) */
@@ -62,7 +64,7 @@ long fz_keep_toolong = 0;    /* concatenations where the atomic runs would not f
 long fz_refused = 0, fz_refused_letters = 0; /* weights fused again on arrival, letters saved */
 long fz_expanded_sent = 0;   /* fused weights written out for another process */
 
-static int safe_on = -1, safe_check = -1, safe_closed = -1;
+static int safe_on = -1, safe_check = -1, safe_closed = -1, safe_erase = -1;
 
 /* PELCR_SAFE: 0 (default) no fusion; 1 the maximal runs; 2 the safe runs atomic (SafeKeep) */
 int
@@ -79,11 +81,23 @@ SafeKeep(void) {
 	return SafeOn() == 2;
 }
 
+/* PELCR_SAFE_ERASE (experimental, needs PELCR_SAFE): 1 the safe runs of lift 1 (D = 0, as SR1 and SR2) are erased
+   when a weight is made; 2 also the same runs written out (maximal runs of plain w letters) in the residuals of the
+   products.  It implies R4' (SafeClosed): an erased run is the wire, which only the closed semantics allows */
+int
+SafeErase(void) {
+	if (safe_erase < 0) {
+		const char *e = getenv("PELCR_SAFE_ERASE");
+		safe_erase = (!SafeOn() || e == NULL || e[0] == '\0' || e[0] == '0') ? 0 : ((e[0] == '2') ? 2 : 1);
+	}
+	return safe_erase;
+}
+
 int
 SafeClosed(void) {
 	if (safe_closed < 0) {
 		const char *e = getenv("PELCR_SAFE_CLOSED");
-		safe_closed = SafeOn() && (e != NULL && e[0] != '\0' && e[0] != '0');
+		safe_closed = SafeOn() && ((e != NULL && e[0] != '\0' && e[0] != '0') || SafeErase());
 	}
 	return safe_closed;
 }
@@ -137,6 +151,57 @@ FusedT(letter f) {
 int
 FusedSafe(letter f) {
 	return fz_of(f)->T == 0;
+}
+
+int
+FusedErasable(letter f) {
+	return fz_of(f)->T == 0 && fz_of(f)->D == 0;
+}
+
+/* a run of plain w letters (absolute indices) is safe with D = 0 */
+static int
+fz_run_erasable(const letter *x, int r) {
+	wexp base = LETTER_EXP(x[0]), D = 0;
+	int i;
+	for (i = 0; i < r; i++) {
+		if (LETTER_EXP(x[i]) - base - D > 0)
+			return 0; /* T > 0 */
+		D += GEN_LIFT(x[i]) - 1;
+	}
+	return D == 0;
+}
+
+/* PELCR_SAFE_ERASE: the safe runs of lift 1 of a word erased in place (see SafeErase); the new length.  The
+   indices of the other letters do not change: a run of lift 1 moves no letter that crosses it */
+int
+EraseSafeRuns(letter *l, int n) {
+	int i = 0, j = 0, k;
+	while (i < n) {
+		if (LETTER_KIND(l[i]) == L_F && FusedErasable(l[i])) {
+			fz_erased++;
+			fz_erased_letters += FusedLength(l[i]);
+			i++;
+			continue;
+		}
+		if (SafeErase() == 2 && LETTER_KIND(l[i]) == L_W) {
+			k = i;
+			while (k < n && LETTER_KIND(l[k]) == L_W && !(k + 1 < n && LETTER_KIND(l[k + 1]) == L_RUN))
+				k++;
+			if (k - i >= 2 && fz_run_erasable(l + i, k - i)) {
+				fz_erased++;
+				fz_erased_letters += k - i;
+				i = k;
+				continue;
+			}
+			if (k == i)
+				k = i + 1;
+			while (i < k)
+				l[j++] = l[i++];
+			continue;
+		}
+		l[j++] = l[i++];
+	}
+	return j;
 }
 
 letter
@@ -485,6 +550,8 @@ WeightRefuse(weight *w) {
 				k += 1 + len;
 			} else
 				l[j++] = l[k++];
+		if (fuse && SafeErase())
+			j = EraseSafeRuns(l, j);
 		n = (int)w->n1 - j;
 		w->n1 = j;
 		if (fuse) {
@@ -496,6 +563,8 @@ WeightRefuse(weight *w) {
 	if (!fuse || w->n1 < 2)
 		return 0;
 	n = FuseWord(WLETTERS(w), w->n1);
+	if (SafeErase())
+		n = EraseSafeRuns(WLETTERS(w), n);
 	if (n == (int)w->n1)
 		return 0;
 	n = (int)w->n1 - n;
@@ -515,7 +584,9 @@ FusedPrintStats(void) {
 	       "%ld dissolved, %ld mixed annihilations",
 	       rank, fz_blocks, fz_anns, fz_prefixes, fz_opened, fz_mixed);
 	if (SafeClosed())
-		printf(", %ld zeros of closed runs", fz_closed);
+		printf(", %ld zeros of closed runs (%ld of lift 1)", fz_closed, fz_closed_lift1);
+	if (SafeErase())
+		printf(", %ld runs of lift 1 erased (%ld letters)", fz_erased, fz_erased_letters);
 	if (SafeCheckOn())
 		printf(", %ld products checked on the expanded words (%ld too long, not checked)", fz_checked, fz_check_skipped);
 	printf("\n(%d) fused weights between processes: %ld written out, %ld fused again on arrival (%ld letters saved)\n",

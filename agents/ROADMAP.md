@@ -155,8 +155,17 @@ Le voci sulla fusione qui sopra passano a questo filone.
       stesso albero si disturbano.
 - [ ] Sul Mac e su godel: le stesse batterie e `prova-safe.sh` con i modi (`VARIANTS` con `PELCR_SAFE=2` e
       `PELCR_SAFE_CLOSED=1`); su iulia i tempi a più rank.
-- [ ] R4′ sui termini con lettere esterne (oggi vale solo sulle parole senza); poi la cancellazione delle corse safe di
-      lift 1 (SR1 e SR2 come fili), che toglierebbe composizioni.
+- [x] Cancellazione delle corse safe di lift 1 (Marco, 2027-01-01 sera; `PELCR_SAFE_ERASE`, cloud, MEMORY): con il
+      solo criterio locale non è corretta. Su dd2 I I e 2 2 2 2 I I il controllo trova prodotti che danno 0 dove il
+      classico riesce; su 2 2 2 I I il grafo finale non si legge e le composizioni salgono (430 → 498). Nella semantica
+      chiusa quelle corse vengono interrogate al loro livello da lettere che non sono loro copie (contatore "of lift
+      1": dd2 I I 11, 2 2 2 I I 8, 2 2 2 2 I I 24, dd2succ 9; rand51 e dd4 0). Proposizione 3 in `agents/safe-fresh.md`.
+- [ ] Safeness di Asperti e Chroboczek durante la riduzione, prerequisito della cancellazione: una marca sulle lettere
+      duplicate da una λ o da un'applicazione, portata nelle copie e nei residui (come `lineage.patch` di Safe-PELCR);
+      cancellare solo le corse interamente safe in quel senso e controllare che il contatore "of lift 1" resti 0 su
+      di esse. Da definire prima sulla carta: quali eventi della DVR corrispondono alla duplicazione da λ o
+      applicazione (il paper lo lascia aperto, sezione "Safeness and speculative evaluation").
+- [ ] R4′ sui termini con lettere esterne (oggi vale solo sulle parole senza).
 - [ ] Profondità della catena critica con i limiti alti (copia strumentata di `depth-lineage-instrumentation.diff`):
       a parità di limite non cambia, perché l'esecuzione è la stessa.
 - [ ] Più rank con limiti alti: oggi un peso fuso parte espanso e oltre MAXLETTERS lettere il programma si ferma;

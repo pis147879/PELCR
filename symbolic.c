@@ -896,6 +896,8 @@ fused_step(int fl, const letter *a, int na, const letter *b, int nb, tokbuf *a1,
 	if ((fl & PF_PLAIN) && SafeClosed() && ((ka == L_F && FusedSafe(a[0])) || (kb == L_F && FusedSafe(b[0])))) {
 		/* R4': a safe run closed forever against a letter that is not a copy of it, at its own index */
 		fz_closed++;
+		if ((ka == L_F && FusedErasable(a[0])) || (kb == L_F && FusedErasable(b[0])))
+			fz_closed_lift1++; /* a run of lift 1 tested at its level: erasing it would change this product */
 		return 0;
 	}
 	if (((ka == L_F && FusedSafe(a[0])) || (kb == L_F && FusedSafe(b[0]))) && fz_first_name(a[0]) >= 0
@@ -1249,6 +1251,8 @@ static void
 classical_tokens(weight *w, const tokbuf *r) {
 	wexp t1;
 	int n1 = from_tokens(r->t + r->s, MAXTOK - r->s, WLETTERS(w), MAXLETTERS, &t1);
+	if (SafeErase()) /* the safe runs of lift 1 of a residual erased (PELCR_SAFE_ERASE) */
+		n1 = EraseSafeRuns(WLETTERS(w), n1);
 	w->n1 = n1;
 	w->n0 = W_CLASSICAL;
 	w->t1 = t1;
@@ -1678,6 +1682,8 @@ WeightConcat(const weight *b, const weight *a, weight *out) {
 			}
 		} else
 			n1 = FuseWord(x, n1);
+		if (SafeErase()) /* the safe runs of lift 1 erased (PELCR_SAFE_ERASE) */
+			n1 = EraseSafeRuns(x, n1);
 		WeightCheck(n1, "WeightConcat");
 		memcpy(WLETTERS(out), x, (size_t)n1 * sizeof(letter));
 		out->n1 = n1;

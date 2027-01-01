@@ -202,8 +202,29 @@ direzioni.
 **Oltre: togliere la corsa.** Rappresentare con 1 le corse safe di lift $H=1$ (SR1 e SR2 come fili) attiverebbe il
 test dell'uno e l'ottimizzazione dell'uno, e quindi toglierebbe composizioni come in BOHM. Non è però
 un'identità di $\Lambda^*$: al livello $n$, con un nome diverso, $P^*\gamma=0$ mentre $1^*\gamma=\gamma$. Inoltre
-la Congettura R, nella forma senza restrizioni, è confutata nel paper. È fuori dall'implementazione minima e si
-prova solo dove il contatore `mixed` dice che non ci sono annichilazioni miste.
+la Congettura R, nella forma senza restrizioni, è confutata nel paper.
+
+**Proposizione 3 (cancellazione).** Si sostituisca con 1, quando nasce, ogni corsa safe di lift 1. Perché
+l'esecuzione resti quella della semantica chiusa servono due cose:
+
+- nessun prodotto deve interrogare una di quelle corse al suo livello con una lettera che non è una sua copia
+  (con R4′ quel prodotto dà 0, con il filo passerebbe);
+- le copie della corsa che la incontrano devono essere cancellate anch'esse, altrimenti resta da un lato sola la
+  metà di un'annichilazione (la restrizione sulla cancellazione da un lato sola, nel paper).
+
+La prima condizione si misura: è il contatore "zeros of closed runs (… of lift 1)" della semantica chiusa. La
+cancellazione fatta solo con il criterio locale $T=B$ (`PELCR_SAFE_ERASE`, 2027-01-01) non è corretta sui termini di
+prova:
+
+- su dd2 I I e 2 2 2 2 I I `PELCR_SAFE_CHECK` trova prodotti che danno 0 dove il prodotto classico riesce;
+- su 2 2 2 I I il grafo finale non si legge (ciclo nel dump) e le composizioni salgono da 430 a 498;
+- il contatore vale 11 su dd2 I I, 8 su 2 2 2 I I, 24 su 2 2 2 2 I I e 9 su dd2succ; vale 0 su rand51 e dd4.
+
+Le corse SR1 e SR2 di quei termini vengono interrogate al loro livello, tipicamente dall'altro ramo dello stesso
+fan. Sono safe nel senso locale (propagazione uniforme), ma non nel senso di Asperti e Chroboczek. Per cancellarle
+PELCR deve seguire quella safeness durante la riduzione, come fa BOHM con i suoi flag: una marca sulle lettere
+duplicate da una λ o da un'applicazione, portata nelle copie e nei residui (la discendenza di `lineage.patch` in
+Safe-PELCR). Si cancellano poi solo le corse interamente safe in quel senso.
 
 ## 6. Dove ci si aspetta il guadagno
 
@@ -236,6 +257,8 @@ Sono ipotesi da misurare.
   proprie. Il peso ricomposto è una sequenza di generatori. Se così il peso supera MAXLETTERS lettere, si torna alle
   corse massimali per quel peso. Nei messaggi fra rank ogni corsa fusa parte preceduta da un marcatore con la sua
   lunghezza (quando c'è posto), così chi riceve rifonde le stesse corse.
+- **`PELCR_SAFE_ERASE=1` o `=2`** (esperimento, non corretto in generale: Proposizione 3): cancella le corse safe di
+  lift 1 quando si forma un peso (con `=2` anche le stesse lettere non fuse nei residui). Implica R4′.
 - **Tipo della lettera fusa.** I tipi 1-7 sono occupati; il tipo 0 è libero. La lettera fusa prende il tipo 0, con
   la voce più uno nel payload (21 bit): non è mai la lettera nulla. `L_RUN` resta com'è, e nessun test su `L_RUN`
   cambia. Il bit nel payload previsto il 2026-12-28 non serve più: la convivenza con le catene è quella voluta.
@@ -297,5 +320,8 @@ Implementazione, test e misure: `agents/MEMORY.md`, sezione "Ramo `safe-fresh`".
   lettere non fuse. Senza R3″, R4′ sbaglia il risultato; con R3″ le miste vanno a 0 e R4′ torna giusto.
 - **Batterie complete** (`test_classes.sh`, NP 1, 2 e 4): `PELCR_SAFE=1 PELCR_SAFE_CLOSED=1` (R4′, la semantica di
   BOHM) 45 test e 0 FAIL; `PELCR_SAFE=2 PELCR_SAFE_CHECK=1` 45 test e 0 FAIL.
+- **Cancellazione delle corse di lift 1** (`PELCR_SAFE_ERASE`): sbaglia su dd2 I I, 2 2 2 I I e 2 2 2 2 I I, perché
+  quelle corse vengono interrogate al loro livello da lettere che non sono loro copie (Proposizione 3). Serve prima
+  la safeness di Asperti e Chroboczek seguita durante la riduzione.
 - **Costo delle corse atomiche.** Più passi del prodotto delle corse massimali: +35 % su dd2 I I e +21 % su
   2 2 2 2 I I al limite 8, fino a 8 volte su 2 2 2 2 I I al limite 128. La strada pratica è `PELCR_SAFE=1` con R3′.

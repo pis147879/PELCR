@@ -991,6 +991,19 @@ Dove stanno le cose:
   - Lettura: la semantica di BOHM (corse safe chiuse per sempre) dà gli stessi risultati della versione esatta su tutti
     gli esempi della batteria, a patto che il nome di una corsa sia il suo contenuto in qualunque rappresentazione
     (R3, R3′, R3″). Dove il contatore delle annichilazioni miste non è 0, R4′ sbaglia (dd2succ e rand51 prima di R3″).
+  - Cancellazione delle corse safe di lift 1 (Marco: "procedi con il passo con più guadagno di lavoro", 2027-01-01
+    21:24). `PELCR_SAFE_ERASE=1`: le lettere fuse safe con D = 0 (SR1, SR2) tolte quando si forma un peso (`WeightConcat`,
+    residui dei prodotti in `classical_tokens`, rifusione); `=2` anche le corse massimali di w semplici con D = 0 nei
+    residui. Implica R4′. Risultati (cloud, 1 rank): dd2 I I e 2 2 2 2 I I si fermano per `PELCR_SAFE_CHECK` (un
+    prodotto dà 0 dove il classico riesce, per esempio `w(2,2)!1w(2,2)!1w(1,1) ^* w(2,2)!3`: dal lato destro è sparita
+    una corsa e resta solo l'incremento); 2 2 2 I I 13 corse cancellate, 498 composizioni invece di 430 e grafo finale
+    senza read-back ("cycle in the dump"); dd3 I I nessuna corsa di lift 1. Nella semantica chiusa (R4′) il contatore
+    nuovo "zeros of closed runs (… of lift 1)" conta le volte in cui una corsa di lift 1 è interrogata al suo livello
+    da una lettera che non è una sua copia: dd2 I I 14 (11), 2 2 2 I I 10 (8), 2 2 2 2 I I 36 (24), dd2succ 16 (9),
+    rand51 0, dd4 168 (0). Con R4′ quei prodotti danno 0 come nel classico; con il filo passerebbero. Le corse SR1 e
+    SR2 di questi termini sono safe nel senso locale (T = B) ma non nel senso di Asperti e Chroboczek: tipicamente le
+    interroga l'altro ramo dello stesso fan. Proposizione 3 in `agents/safe-fresh.md`; il codice resta come
+    esperimento, documentato come non corretto.
   - Limiti: con `PELCR_REV_CAP=1023` dd3 I I fermato a 200.000 fires scrive circa 5 GB di grafo finale (JSON e GML,
     pesi lunghi in forma di stringa) e ha riempito il disco del cloud; `prova-safe.sh` ora li cancella dopo averne
     preso la chiave (`KEEPGRAPHS=1` li tiene). `WeightComponents` aveva un buffer fisso di 4 MAXLETTERS lettere: con

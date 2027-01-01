@@ -43,6 +43,7 @@
 int SafeOn(void);       /* PELCR_SAFE: 0 off, 1 the maximal runs, 2 the safe runs kept atomic */
 int SafeKeep(void);     /* PELCR_SAFE=2 */
 int SafeClosed(void);   /* PELCR_SAFE_CLOSED=1: R4', the safe runs closed forever (agents/safe-fresh.md, 5) */
+int SafeErase(void);    /* PELCR_SAFE_ERASE: 1, 2 the safe runs of lift 1 erased (implies R4') */
 int SafeCheckOn(void);  /* PELCR_SAFE_CHECK: every product with fused letters checked on the expanded words */
 
 letter MakeFused(long entry, wexp m);
@@ -51,6 +52,8 @@ wexp FusedSpan(letter f);              /* index of its last letter minus that of
 wexp FusedD(letter f);                 /* D: the displacement of a letter crossing it from above */
 wexp FusedT(letter f);                 /* T: the threshold of the crossing from above */
 int FusedSafe(letter f);               /* T = 0: a fresh generator of lift D + 1 */
+int FusedErasable(letter f);           /* safe with D = 0: a generator of lift 1 (SR1, SR2) */
+int EraseSafeRuns(letter *l, int n);   /* PELCR_SAFE_ERASE: those runs erased from a word, in place */
 letter FusedLetter(letter f, int i);   /* its letter i, at the relative index */
 long FusedSuffix(letter f);            /* the entry of x_2 .. x_r (r >= 3), -1 if the table is full */
 long FusedSuffixFrom(letter f, int k); /* the entry of x_{k+1} .. x_r (r - k >= 2), -1 if the table is full */
@@ -68,7 +71,7 @@ weight *WeightExpanded(const weight *w);   /* malloc'ed, the fused runs written 
 int WeightRefuse(weight *w);               /* a received weight fused again: the letters saved */
 
 /* statistics (PrintResult) */
-extern long fz_runs, fz_blocks, fz_anns, fz_prefixes, fz_opened, fz_closed, fz_mixed, fz_mixed_pending, fz_checked, fz_check_skipped;
+extern long fz_runs, fz_blocks, fz_anns, fz_prefixes, fz_opened, fz_closed, fz_closed_lift1, fz_erased, fz_erased_letters, fz_mixed, fz_mixed_pending, fz_checked, fz_check_skipped;
 extern long fz_kept, fz_keep_toolong, fz_letters_saved, fz_refused, fz_refused_letters, fz_expanded_sent;
 void FusedPrintStats(void);
 
