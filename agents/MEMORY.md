@@ -1004,6 +1004,12 @@ Dove stanno le cose:
     SR2 di questi termini sono safe nel senso locale (T = B) ma non nel senso di Asperti e Chroboczek: tipicamente le
     interroga l'altro ramo dello stesso fan. Proposizione 3 in `agents/safe-fresh.md`; il codice resta come
     esperimento, documentato come non corretto.
+  - Versione dei safe fissata (Marco, 2027-01-01 21:32: "fissiamo una versione che comunque funzioni dei safe", poi il
+    trasporto pigro): `PELCR_SAFE=1` con R1, R3, R3′, R3″, R4 (esatta). Batteria `test_classes.sh` con `PELCR_SAFE=1
+    PELCR_SAFE_CHECK=1` sul codice con R3″ (`/tmp/tc-s1`, NP 1 2 4, stress a 4 e 8): 45 test, 0 FAIL. Gli esperimenti (`PELCR_SAFE=2`,
+    `PELCR_SAFE_CLOSED=1`, `PELCR_SAFE_ERASE`) restano spenti per default.
+  - Trasporto pigro: Marco (21:34) "trasporto pigro sarebbe senza MPI": l'ambito è un rank. Prima definizione in
+    `agents/trasporto-pigro.md`.
   - Limiti: con `PELCR_REV_CAP=1023` dd3 I I fermato a 200.000 fires scrive circa 5 GB di grafo finale (JSON e GML,
     pesi lunghi in forma di stringa) e ha riempito il disco del cloud; `prova-safe.sh` ora li cancella dopo averne
     preso la chiave (`KEEPGRAPHS=1` li tiene). `WeightComponents` aveva un buffer fisso di 4 MAXLETTERS lettere: con

@@ -166,6 +166,15 @@ Le voci sulla fusione qui sopra passano a questo filone.
       di esse. Da definire prima sulla carta: quali eventi della DVR corrispondono alla duplicazione da λ o
       applicazione (il paper lo lascia aperto, sezione "Safeness and speculative evaluation").
 - [ ] R4′ sui termini con lettere esterne (oggi vale solo sulle parole senza).
+- [x] Versione dei safe che funziona, fissata prima del trasporto pigro (Marco, 2027-01-01 sera): `PELCR_SAFE=1`, cioè
+      corse massimali con le regole esatte R1, R3, R3′, R3″ e R4 (Teorema 1 di `agents/safe-fresh.md`: stessa
+      esecuzione della macchina senza fusione con il limite di ADDREV di default). Verificata con `make test-safe`,
+      `prova-safe.sh` e `test_classes.sh` con `PELCR_SAFE_CHECK=1` (cloud, 45 test, 0 FAIL; MEMORY). `PELCR_SAFE=2`, `PELCR_SAFE_CLOSED=1` e
+      `PELCR_SAFE_ERASE` restano esperimenti. A più rank tenere `PELCR_REV_CAP` ≤ 32: un peso fuso parte espanso e oltre
+      MAXLETTERS lettere il programma si ferma.
+- [ ] Prova generale di `PELCR_SAFE=1` su iulia (prima di proporlo come default in `addrev-frontend`):
+      `FILES="dd5.plcr dd6.plcr dd7.plcr" NPS="1 16 64 127" CONFIGS="default| safe|PELCR_SAFE=1" scripts/prova-generale.sh`
+      e su godel `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh`.
 - [ ] Profondità della catena critica con i limiti alti (copia strumentata di `depth-lineage-instrumentation.diff`):
       a parità di limite non cambia, perché l'esecuzione è la stessa.
 - [ ] Più rank con limiti alti: oggi un peso fuso parte espanso e oltre MAXLETTERS lettere il programma si ferma;
@@ -197,9 +206,17 @@ Le voci sulla fusione qui sopra passano a questo filone.
       senza cambiare quali parole si incontrano poi (gli incontri dipendono dai nodi che i trasporti creano), e da
       dimostrare.
 - [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
-- [ ] Trasporto pigro (linea 2 del piano del 2027-01-01): prima la definizione formale e una proposizione di
-      correttezza (gli incontri fra parole restano gli stessi; famiglie, forme normali e annichilazioni invariate),
-      poi l'implementazione dietro una variabile d'ambiente.
+- [ ] Trasporto pigro (linea 2 del piano del 2027-01-01; Marco: a un rank, senza MPI). Prima definizione in
+      `agents/trasporto-pigro.md` (2027-01-01): in un trasporto fra nodi caldi il residuo che porta la parola alta resta
+      parcheggiato nel nodo nuovo $m$ e parte solo al primo arrivo in $m$ dal lato dell'altro residuo; la Proposizione 4
+      dice che i cammini regolari di bordo non cambiano (un residuo mai rilasciato sta solo su cammini che attraversano
+      $m$, e nessuno lo attraversa). Obblighi aperti: EOT e hold (il lato che aspetta il residuo parcheggiato resta
+      aperto, meno ADDREV), nodi freddi, ADDREV e l'ottimizzazione dell'uno come arrivi, memoria, il controllo delle
+      famiglie in `test_classes.sh`.
+- [ ] Trasporto pigro, misure prima dell'implementazione (copia strumentata, un rank, dd3 I I con finestra): primo
+      arrivo dal lato di $u$ per ogni nodo nato da un trasporto; composizioni nel sottoalbero dei residui mai
+      rilasciati (il lavoro tolto); le stesse parcheggiando l'altra metà; ADDREV perse per i lati aperti. Poi
+      `PELCR_LAZY=1` a un rank.
 
 ### Termini di ELL e LLL (dal 2026-12-30)
 
