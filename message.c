@@ -73,7 +73,7 @@ message_has_fun(const weight *w) {
 size_t
 MessagePackBound(struct messaggio *m) {
 	const weight *w = MessageWeight(m);
-	size_t letters = WeightHasFused(w) ? (size_t)WeightXLetters(w) : (size_t)W_NLETTERS(w);
+	size_t letters = WeightHasFused(w) ? (size_t)WeightSentLetters(w) : (size_t)W_NLETTERS(w);
 	return sizeof(int) + MESSAGE_FIXED + sizeof(weight) + letters * sizeof(letter) + MESSAGE_FUN;
 }
 

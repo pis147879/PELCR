@@ -944,6 +944,58 @@ Dove stanno le cose:
     0 FAIL. Senza `PELCR_SAFE`, `scripts/prova-spec.sh`: 50 coppie uguali e gli stessi passi del 2026-12-28 (dd2 I I
     4.057 → 2.497, 2 2 2 2 I I 683.211 → 294.983, dd4 499.513 → 450.965): nessun cambiamento per chi non lo accende.
     `PELCR_SPEC=1` da solo su 2 2 2 2 I I con hold fa 331.444 passi, `PELCR_SAFE=1` 206.122.
+- Sul Mac (Marco, 2027-01-01 19:10, `OUTPUT/prova-safe-20270101-191033`, dopo 966ed7c e 0b35cff): `make test-safe`
+  300.000 coppie 0 differenze, `prova-safe.sh` 4 termini 0 controlli falliti, numeri identici al cloud.
+- R3′, corse safe atomiche e R4′ (cloud, 2027-01-01 sera; Marco: prima della semantica di BOHM servono R3′ e le corse
+  safe atomiche):
+  - R3′ in `fused_step`: una lettera fusa contro una lettera fusa la cui corsa comincia con la stessa corsa (le stesse
+    lettere agli stessi livelli relativi, `FusedIsPrefix`) allo stesso livello: il prefisso si annichila in un passo,
+    `!span` davanti ai due risultati, dal lato lungo resta l'incremento fino alla prima lettera non comune e il
+    suffisso (`FusedSuffixFrom`). `make test-safe` con anche parole in cui l'ultima corsa è allungata: 300.000 coppie,
+    90.796 prefissi annichilati, 0 differenze; un incremento sbagliato di 1 trovato alla coppia 6.
+  - Con R3′ le annichilazioni miste sono 0 su dd2 I I, 2 2 2 I I, 2 2 2 2 I I e dd3 I I (200.000 fires): al loro
+    posto 2, 0, 4 e 12 prefissi annichilati.
+  - `PELCR_SAFE=2`: `WeightConcat` passa a `FuseWordKeep` le corse safe dei due pesi; dove una ricompare intera resta
+    la stessa lettera fusa e le lettere intorno formano corse proprie (se il peso supera MAXLETTERS lettere, corse
+    massimali per quel peso). I messaggi fra rank portano prima di ogni corsa espansa un marcatore con la sua lunghezza
+    (tipo 0, payload 0; solo se c'è posto in MAXLETTERS lettere), e chi riceve rifonde le stesse corse (il frontend
+    toglie solo i marcatori). Risultato: 0 prefissi e 0 annichilazioni miste, più copie annichilate con R3 (dd2 I I da
+    42 a 166, 2 2 2 2 I I da 10.403 a 18.597, dd3 I I da 523 a 1.152), metà delle voci (31 → 18, 32 → 16, 70 → 31), ma
+    più passi del prodotto: dd2 I I 2.134 → 2.897, 2 2 2 2 I I 206.106 → 250.295, dd3 I I 599.133 → 636.192 al limite 8;
+    al limite 128 2 2 2 2 I I 22.345 → 188.481; al limite 1023 5.146 → 5.338 (51 pesi tornati alle corse massimali).
+  - `PELCR_SAFE_CLOSED=1` (R4′ sulle parole senza lettere esterne: una corsa safe in testa contro una lettera che non
+    è una sua copia, al suo livello, dà 0 senza scioglimento; contatore "zeros of closed runs"): su dd2 I I,
+    2 2 2 I I, 2 2 2 2 I I e dd3 I I, ai limiti 8, 128 e 1023, con `PELCR_SAFE=1` e `=2`, la stessa esecuzione della
+    versione esatta (composizioni, fires, uni, famiglie, grafo finale). I passi calano di poco (meno scioglimenti).
+    La Proposizione 2 di `agents/safe-fresh.md` verificata su questi termini.
+  - Composizioni con i limiti alti, in tutte le varianti: 2 2 2 2 I I 6.092 (128), 2.092 (1023); dd3 I I a 200.000 fires
+    200.336 (128), 200.182 (1023).
+  - Prima batteria `test_classes.sh` con `PELCR_SAFE=1 PELCR_SAFE_CLOSED=1` (e in parallelo `PELCR_SAFE=2
+    PELCR_SAFE_CHECK=1`): FAIL su `dd2succ` (Result 1 invece di 256, in A/const e nello stress) e su rand51 del test-nd
+    (`((\v34.\v35.(v34)(v34)v35)\v36.\v37.\v38.(v37)((v36)v37)v38)(\v39.(v39)v39)\v40.\v41.\v42.(v41)((v40)v41)v42`,
+    "no path answers the question") con R4′; la versione esatta sugli stessi termini contava 12 e 4 annichilazioni
+    miste. Altri FAIL di test-nd ("no graph dump", binario "Permission denied") venivano dalle due batterie in parallelo:
+    `test-nd: gcombustion` ricompila sempre.
+  - Classificate con il log: la corsa safe fusa contro le stesse lettere non fuse dall'altra parte (parole identiche,
+    `!1w(4,2)!1w(4,2)!1w(3,1) ^* !1w(4,2)!1w(4,2)!1w(3,1)`), o contro un loro prefisso non fuso (`w(2,2)w(4,1)!1w(4,1) ^*
+    w(2,2)`). R3″ in `fused_step` (`fused_plain_prefix`): confronta le lettere della corsa con i token dell'altra parola e
+    annichila la parte comune in un passo quando è tutta la corsa o tutto il resto dell'altra parola. `make test-safe`:
+    300.000 coppie, 155.778 prefissi (R3′ e R3″), 0 differenze; una mutazione trovata alla coppia 31. Con R3″: dd2succ e
+    rand51 0 miste; R4′ dà 256 e la forma normale giusta, con le stesse composizioni (3.922 e 334) della versione esatta.
+  - prova-safe dopo R3″ (limite 8): rev, s1, s2, s1c, s2c stessa esecuzione sui quattro termini, 0 miste; passi s1:
+    dd2 I I 2.128, 2 2 2 I I 837, 2 2 2 2 I I 206.100, dd3 I I 599.112; con R4′ 2.078, 801, 205.958, 598.908.
+  - Batterie con R3″ (una dopo l'altra, NP 1 2 4, stress a 4 e 8, `MPIRUNFLAGS=--oversubscribe`): `PELCR_SAFE=1
+    PELCR_SAFE_CLOSED=1` 45 test, 0 FAIL (`/tmp/tc-s1c`); `PELCR_SAFE=2 PELCR_SAFE_CHECK=1` 45 test, 0 FAIL (`/tmp/tc-s2`).
+    dd4 a 4 rank (locale) con `PELCR_SAFE=2` e con R4′: 72 famiglie; i marcatori fanno rifondere all'arrivo le corse
+    del mittente (per esempio 473 pesi fusi partiti e 626 rifusi sul rank 3).
+  - Lettura: la semantica di BOHM (corse safe chiuse per sempre) dà gli stessi risultati della versione esatta su tutti
+    gli esempi della batteria, a patto che il nome di una corsa sia il suo contenuto in qualunque rappresentazione
+    (R3, R3′, R3″). Dove il contatore delle annichilazioni miste non è 0, R4′ sbaglia (dd2succ e rand51 prima di R3″).
+  - Limiti: con `PELCR_REV_CAP=1023` dd3 I I fermato a 200.000 fires scrive circa 5 GB di grafo finale (JSON e GML,
+    pesi lunghi in forma di stringa) e ha riempito il disco del cloud; `prova-safe.sh` ora li cancella dopo averne
+    preso la chiave (`KEEPGRAPHS=1` li tiene). `WeightComponents` aveva un buffer fisso di 4 MAXLETTERS lettere: con
+    pesi espansi più lunghi (dd3 I I al limite 128) stack smashing alla scrittura del grafo finale, trovato con
+    AddressSanitizer e corretto.
 
 ## Repository
 

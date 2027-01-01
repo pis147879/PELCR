@@ -106,6 +106,15 @@ Nella forma a token, dopo $F$ il livello corrente avanza di $\mathit{span}$.
   commutazione lo trasforma in $!(g+f-1)$. $F$ si trasla in un passo e non serve una regola nuova.
 - **R3, copie.** $F$ contro $F$, stessa voce e stesso livello. Un passo: annichilazione, con $!\mathit{span}$
   davanti a entrambi i risultati.
+- **R3′, prefisso** (2027-01-01, sera). $F$ contro $G$ allo stesso livello, con la corsa di $F$ prefisso proprio di
+  quella di $G$ (le stesse lettere agli stessi livelli relativi), o viceversa. Un passo: il prefisso comune si
+  annichila, davanti a entrambi i risultati va $!\mathit{span}_F$ e dal lato di $G$ resta il suo suffisso: l'incremento
+  fino alla prima lettera non comune e il resto (ancora fuso se ha almeno due lettere).
+- **R3″, la stessa corsa scritta per intero.** $F$ contro una parola che comincia con lettere $w$ semplici: se le
+  lettere di $F$ e i token dell'altra parola coincidono (gli stessi incrementi e le stesse $w$) per tutta la corsa, o
+  per tutto il resto dell'altra parola, la parte comune si annichila in un passo. È il caso di una copia della corsa
+  che non è passata da `WeightConcat` (un residuo, o una corsa sciolta). R3′ e R3″ insieme dicono che il nome di una
+  corsa è il suo contenuto, in qualunque rappresentazione.
 - **R4, scioglimento.** In ogni altro caso con $F$ in testa, $F$ diventa $x_1$, l'incremento fino a $x_2$ e il
   resto della corsa (ancora fuso se ha almeno due lettere); poi si prosegue con le regole classiche.
 - **Lettere esterne o choice.** Con lettere esterne (`L_X`) o choice nelle parole si applica sempre R4. Così i
@@ -124,6 +133,8 @@ Il prodotto con R1-R4 e `product1` su $\hat a,\hat b$ hanno:
 - R2 è la regola classica.
 - R3 è $(Pu)^*(Pv)=u^*v$ per $P^*P=1$, con gli incrementi comuni ripristinati come nel ramo classico dei due bang
   uguali. Le annichilazioni di $w$ non contano come riduzioni di famiglia: contano solo quelle di $p$ e $q$.
+- R3′ è la stessa identità con $P$ la corsa di $F$ e $v$ il suffisso di $G$ seguito dal resto della parola; R3″ la
+  stessa, con $P$ scritta per intero da un lato.
 - R4 è la definizione dell'espansione. ∎
 
 Verifica in Safe-PELCR (`fused_differential.py`, quarta versione): 0 differenze su 300.000 coppie di parole casuali
@@ -178,6 +189,16 @@ come nella proposizione di separazione.
 il contatore vale 0, la versione chiusa per sempre avrebbe dato la stessa esecuzione. L'obbligo di prova, la
 safeness alla Asperti-Chroboczek tradotta in DVR, diventa così una misura per termine prima che una dimostrazione.
 
+**Con R3′, R3″ e con le corse safe atomiche** (misure del 2027-01-01, MEMORY). Senza R3′ le annichilazioni miste di
+dd2 I I, 2 2 2 2 I I e dd3 I I erano tutte di un tipo: una corsa safe contro una sua copia allungata da ADDREV. R3′ le
+annichila in un passo (è esatta) e il contatore va a 0; con le corse safe atomiche (`PELCR_SAFE=2`, sezione 7) la copia
+allungata conserva il nome e l'incontro è un R3. Su quei termini R4′ fa allora la stessa esecuzione della versione
+esatta. Su `dd2succ` e su un termine casuale del test del read-back (rand51) restavano annichilazioni miste (12 e 4) di
+un secondo tipo: la corsa fusa da un lato e le stesse lettere non fuse dall'altro. Lì R4′ sbagliava davvero (dd2succ dà
+1 invece di 256, rand51 un grafo finale senza read-back), come la Proposizione 2 prevede. R3″ le annichila (è esatta) e
+il contatore va a 0; con R3″ anche R4′ dà i risultati giusti. La Proposizione 2 funziona da predittore in entrambe le
+direzioni.
+
 **Oltre: togliere la corsa.** Rappresentare con 1 le corse safe di lift $H=1$ (SR1 e SR2 come fili) attiverebbe il
 test dell'uno e l'ottimizzazione dell'uno, e quindi toglierebbe composizioni come in BOHM. Non è però
 un'identità di $\Lambda^*$: al livello $n$, con un nome diverso, $P^*\gamma=0$ mentre $1^*\gamma=\gamma$. Inoltre
@@ -207,7 +228,14 @@ Sono ipotesi da misurare.
 
 ## 7. Implementazione minima (passo 3)
 
-- `PELCR_SAFE=1` accende le lettere fuse; spento per default.
+- `PELCR_SAFE=1` accende le lettere fuse, con le corse massimali; `PELCR_SAFE=2` tiene atomiche le corse safe
+  (sotto); spento per default. `PELCR_SAFE_CLOSED=1` sostituisce R4 con R4′ per le corse safe (sperimentale:
+  esatto solo senza annichilazioni miste).
+- **Corse safe atomiche** (`PELCR_SAFE=2`, `FuseWordKeep`): in `WeightConcat` una corsa safe di uno dei due pesi
+  che ricompare intera nella forma canonica resta la stessa lettera fusa, e le lettere intorno formano corse
+  proprie. Il peso ricomposto è una sequenza di generatori. Se così il peso supera MAXLETTERS lettere, si torna alle
+  corse massimali per quel peso. Nei messaggi fra rank ogni corsa fusa parte preceduta da un marcatore con la sua
+  lunghezza (quando c'è posto), così chi riceve rifonde le stesse corse.
 - **Tipo della lettera fusa.** I tipi 1-7 sono occupati; il tipo 0 è libero. La lettera fusa prende il tipo 0, con
   la voce più uno nel payload (21 bit): non è mai la lettera nulla. `L_RUN` resta com'è, e nessun test su `L_RUN`
   cambia. Il bit nel payload previsto il 2026-12-28 non serve più: la convivenza con le catene è quella voluta.
@@ -260,11 +288,14 @@ Implementazione, test e misure: `agents/MEMORY.md`, sezione "Ramo `safe-fresh`".
   | 4096 | 1.756 |
 
   BOHM fa 260 interazioni.
-- **Annichilazioni miste:** ci sono su dd2 I I, 2 2 2 2 I I e dd3 I I, e il generatore chiuso per sempre (R4′)
-  cambierebbe queste esecuzioni. Sono tutte dello stesso tipo. Una corsa safe di due lettere (un fan e un suo ramo)
-  incontra una copia di sé che ADDREV ha allungato e `WeightConcat` ha rifuso in una voce più lunga. Il prodotto
-  classico annichila il prefisso e riesce.
-- **Due passi possibili** (ROADMAP):
-  - una regola esatta R3′ per il prefisso;
-  - per R4′, il peso ricomposto come sequenza di generatori: una corsa safe resta atomica nelle concatenazioni,
-    così le copie allungate conservano il nome.
+- **Annichilazioni miste** con le regole R1-R4: dd2 I I 2, 2 2 2 2 I I 4, dd3 I I 12. Sono tutte dello stesso tipo:
+  una corsa safe di due lettere (un fan e un suo ramo) incontra una copia di sé che ADDREV ha allungato e
+  `WeightConcat` ha rifuso in una voce più lunga.
+- **Con R3′ o con le corse safe atomiche le annichilazioni miste sono 0** su questi termini. R4′ fa la stessa
+  esecuzione della versione esatta con i limiti 8, 128 e 1023 (sezione 5).
+- **Secondo tipo di annichilazione mista** (dd2succ, rand51 del test del read-back): la corsa fusa contro le stesse
+  lettere non fuse. Senza R3″, R4′ sbaglia il risultato; con R3″ le miste vanno a 0 e R4′ torna giusto.
+- **Batterie complete** (`test_classes.sh`, NP 1, 2 e 4): `PELCR_SAFE=1 PELCR_SAFE_CLOSED=1` (R4′, la semantica di
+  BOHM) 45 test e 0 FAIL; `PELCR_SAFE=2 PELCR_SAFE_CHECK=1` 45 test e 0 FAIL.
+- **Costo delle corse atomiche.** Più passi del prodotto delle corse massimali: +35 % su dd2 I I e +21 % su
+  2 2 2 2 I I al limite 8, fino a 8 volte su 2 2 2 2 I I al limite 128. La strada pratica è `PELCR_SAFE=1` con R3′.

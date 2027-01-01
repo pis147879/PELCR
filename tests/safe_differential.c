@@ -72,7 +72,7 @@ random_fuse(const letter *l, int n, letter *out) {
 
 int
 main(int argc, char **argv) {
-	long pairs = (argc > 1) ? atol(argv[1]) : 200000, p, good = 0, withfused = 0, shared = 0;
+	long pairs = (argc > 1) ? atol(argv[1]) : 200000, p, good = 0, withfused = 0, shared = 0, longer = 0;
 	int maxr = (argc > 2) ? atoi(argv[2]) : 20, fls[3] = {PF_SPEC | PF_PLAIN, PF_PLAIN, 0}, f;
 	static int kr[1];
 
@@ -86,7 +86,20 @@ main(int argc, char **argv) {
 		letter ta[MAXTOK], tb[MAXTOK], xa[MAXTOK], xb[MAXTOK];
 		int na = random_tokens(a, maxr), nb = random_tokens(b, maxr), nla, nlb, nfa, nfb, nta, ntb, nxa, nxb;
 		wexp ea, eb;
-		if (!pick(4) && na > 0) { /* b begins with a copy of a prefix of a: equal runs at equal indices */
+		int lengthened = 0;
+		if (!pick(6) && na > 0 && na < MAXLETTERS - 12) { /* b is a with more w letters: its last run lengthened */
+			int e = 1 + (int)pick(4), i;
+			memcpy(b, a, (size_t)na * sizeof(letter));
+			nb = na;
+			for (i = 0; i < e; i++) {
+				if (pick(2))
+					b[nb++] = MakeBang(1 + pick(2));
+				b[nb++] = W(1 + pick(4), pick(4));
+			}
+			nb += random_tokens(b + nb, 3);
+			lengthened = 1;
+			longer++;
+		} else if (!pick(4) && na > 0) { /* b begins with a copy of a prefix of a: equal runs at equal indices */
 			int c = 1 + (int)pick((unsigned)na);
 			if (nb + c < MAXLETTERS) {
 				memmove(b + c, b, (size_t)nb * sizeof(letter));
@@ -97,9 +110,9 @@ main(int argc, char **argv) {
 		}
 		nla = from_tokens(a, na, la, MAXTOK, &ea); /* letters, chains compressed */
 		nlb = from_tokens(b, nb, lb, MAXTOK, &eb);
-		nfa = random_fuse(la, nla, fa);
+		nfa = lengthened ? FuseWord(memcpy(fa, la, sizeof(letter) * (size_t)nla), nla) : random_fuse(la, nla, fa);
 		nfb = (pick(5) == 0) ? random_fuse(lb, nlb, fb) : (memcpy(fb, lb, sizeof(letter) * (size_t)nlb), nlb);
-		if (pick(2)) /* the same boundaries as a on the shared prefix, most of the time */
+		if (lengthened || pick(2)) /* the maximal runs (the same boundaries as a on the shared prefix) */
 			nfb = FuseWord(memcpy(fb, lb, sizeof(letter) * (size_t)nlb), nlb);
 		withfused += (nfa < nla) || (nfb < nlb);
 		nta = to_tokens(la, nla, ea, ta);
@@ -132,8 +145,9 @@ main(int argc, char **argv) {
 				good += (ref != 0);
 		}
 	}
-	printf("%ld pairs (%ld with fused letters, %ld with a shared prefix), three flag settings: %ld successful, "
-	       "0 differences\nfused letters: %ld crossed in one step, %ld copies annihilated, %ld dissolved\n",
-	       pairs, withfused, shared, good, fz_blocks, fz_anns, fz_opened);
+	printf("%ld pairs (%ld with fused letters, %ld with a shared prefix, %ld with a lengthened run), three flag "
+	       "settings: %ld successful, 0 differences\nfused letters: %ld crossed in one step, %ld copies annihilated, "
+	       "%ld prefixes annihilated, %ld dissolved\n",
+	       pairs, withfused, shared, longer, good, fz_blocks, fz_anns, fz_prefixes, fz_opened);
 	return 0;
 }

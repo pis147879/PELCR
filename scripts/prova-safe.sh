@@ -6,8 +6,9 @@
 #   - the three variants give the same normal form (make nf; not for the runs stopped by FIRES);
 #   - ADDREV and ADDREV with the fused runs make the same execution (agents/safe-fresh.md, Corollary 1):
 #     compositions, fires, trivial, families, final nodes and the final graph, the fused runs written out.
-# Measures: product steps, the fused letters (runs, entries, safe entries, crossed in one step, copies
-# annihilated, dissolved, mixed annihilations), computation time, peak memory.  Every command is printed.
+# Measures: product steps, the fused letters (runs, entries, safe entries, safe runs kept whole, crossed in one
+# step, copies annihilated, prefixes annihilated, dissolved, mixed annihilations), computation time, peak memory
+# (GNU time).  Every command is printed.
 #
 #   scripts/prova-safe.sh
 #   TERMS="dd2II p2222II" COMMON="PELCR_REV_CAP=32" scripts/prova-safe.sh
@@ -19,6 +20,8 @@
 #   COMPARE   two labels that must make the same execution (default the last two variants; "none" for none,
 #             e.g. when the variants are limits of ADDREV: PELCR_REV_CAP above 32 needs PELCR_SAFE=1)
 #   COMMON    variables for every run (e.g. PELCR_REV_CAP=32); OUT (OUTPUT/prova-safe-<date>); LOOP (1000000000)
+#   KEEPGRAPHS=1 keeps the final graphs (JSON and GML): by default they are removed after their key is taken
+#             (dd3 I I stopped at 200.000 fires with PELCR_REV_CAP=1023 writes about 5 GB of them)
 # Writes $OUT/safe.csv and $OUT/summary.txt; exit status 1 if a check fails.
 set -u
 cd "$(dirname "$0")/.."
@@ -59,7 +62,7 @@ print(hashlib.md5(repr(E).encode()).hexdigest()[:12])' "$1" 2>/dev/null || echo 
 
 stat() { grep -a -m1 -E "^\(0\) $2 *:" "$1" | sed -E 's/^[^:]*: *//; s/ .*//'; }
 
-echo "term,variant,status,compositions,fires,trivial,families,final_nodes,nf,graph,steps,runs,entries,safe_entries,crossed,copies,dissolved,mixed,checked,seconds,peak_kb" > "$OUT/safe.csv"
+echo "term,variant,status,compositions,fires,trivial,families,final_nodes,nf,graph,steps,runs,entries,safe_entries,kept,crossed,copies,prefixes,dissolved,mixed,checked,seconds,peak_kb" > "$OUT/safe.csv"
 for t in $TERMS; do
 	if term_text "$t" > "$OUT/terms/$t.plcr"; then f=$OUT/terms/$t.plcr; else f=pelcrexamples/$t.plcr; fi
 	[ -f "$f" ] || { echo "no term $t"; continue; }
@@ -83,12 +86,14 @@ for t in $TERMS; do
 		nf=$(grep -a -m1 'normal form:' "$d.out" | sed 's/^ *normal form: *//' | cksum | awk '{print "nf" $1}')
 		grep -a -q 'normal form:' "$d.out" || nf=-
 		steps=$(grep -a -m1 '^(0) product steps' "$l" | sed -E 's/^[^:]*: *([0-9]+).*/\1/')
-		fr=$(grep -a -m1 '^(0) fused runs' "$l" | sed -nE 's/.*: ([0-9]+) runs, ([0-9]+) entries \(([0-9]+) safe\).*/\1,\2,\3/p')
+		fr=$(grep -a -m1 '^(0) fused runs' "$l" |
+			sed -nE 's/.*: ([0-9]+) runs, ([0-9]+) entries \(([0-9]+) safe\).*, ([0-9]+) safe runs kept whole.*/\1,\2,\3,\4/p')
 		fp=$(grep -a -m1 '^(0) fused letters in products' "$l" |
-			sed -nE 's/.*: ([0-9]+) crossed in one step, ([0-9]+) copies annihilated, ([0-9]+) dissolved, ([0-9]+) mixed annihilations(, ([0-9]+) products checked)?.*/\1,\2,\3,\4,\6/p')
+			sed -nE 's/.*: ([0-9]+) crossed in one step, ([0-9]+) copies annihilated, ([0-9]+) prefixes annihilated, ([0-9]+) dissolved, ([0-9]+) mixed annihilations(, ([0-9]+) products checked)?.*/\1,\2,\3,\4,\5,\7/p')
 		secs=$(stat "$l" 'computation time')
 		peak=$(grep -a -m1 '^peak_kb' "$d.out" | awk '{print $2}')
-		echo "$t,$label,$st,$(stat "$l" 'edge compositions'),$(stat "$l" 'fires'),$(stat "$l" 'trivial'),$(stat "$l" 'family reductions'),$(stat "$l" 'final nodes'),$nf,$(graph_key "$d/$n.json"),${steps:--},${fr:--,-,-},${fp:--,-,-,-,-},${secs:--},${peak:--}" >> "$OUT/safe.csv"
+		echo "$t,$label,$st,$(stat "$l" 'edge compositions'),$(stat "$l" 'fires'),$(stat "$l" 'trivial'),$(stat "$l" 'family reductions'),$(stat "$l" 'final nodes'),$nf,$(graph_key "$d/$n.json"),${steps:--},${fr:--,-,-,-},${fp:--,-,-,-,-,-},${secs:--},${peak:--}" >> "$OUT/safe.csv"
+		[ "${KEEPGRAPHS:-0}" = 1 ] || rm -f "$d/$n.json" "$d/$n.gml"
 	done
 done
 
@@ -106,7 +111,7 @@ for r in rows:
         terms.append(r['term'])
 bad = 0
 print(f"{'term':8s} {'variant':6s} {'status':12s} {'compositions':>12s} {'steps':>9s} {'s/Mcomp':>8s} {'peak MB':>8s} "
-      f"{'runs':>6s} {'entries':>7s} {'safe':>5s} {'crossed':>8s} {'copies':>7s} {'dissolved':>9s} {'mixed':>6s}")
+      f"{'runs':>6s} {'entries':>7s} {'safe':>5s} {'kept':>5s} {'crossed':>8s} {'copies':>7s} {'prefix':>6s} {'dissolved':>9s} {'mixed':>6s}")
 for t in terms:
     g = {r['variant']: r for r in rows if r['term'] == t}
     for lab in labels:
@@ -119,8 +124,8 @@ for t in terms:
             spm = '-'
         mb = f"{int(r['peak_kb']) / 1024:.0f}" if r['peak_kb'] not in ('', '-') else '-'
         print(f"{t:8s} {lab:6s} {r['status']:12s} {r['compositions']:>12s} {r['steps']:>9s} {spm:>8s} {mb:>8s} "
-              f"{r['runs']:>6s} {r['entries']:>7s} {r['safe_entries']:>5s} {r['crossed']:>8s} {r['copies']:>7s} "
-              f"{r['dissolved']:>9s} {r['mixed']:>6s}")
+              f"{r['runs']:>6s} {r['entries']:>7s} {r['safe_entries']:>5s} {r['kept']:>5s} {r['crossed']:>8s} {r['copies']:>7s} "
+              f"{r['prefixes']:>6s} {r['dissolved']:>9s} {r['mixed']:>6s}")
     notes = []
     st = [g[l]['status'] for l in labels if l in g]
     if any(s != 'ok' for s in st):

@@ -40,7 +40,9 @@
 
 #define FUSED_ENTRY(x) ((long)LETTER_PAYLOAD(x) - 1)
 
-int SafeOn(void);       /* PELCR_SAFE */
+int SafeOn(void);       /* PELCR_SAFE: 0 off, 1 the maximal runs, 2 the safe runs kept atomic */
+int SafeKeep(void);     /* PELCR_SAFE=2 */
+int SafeClosed(void);   /* PELCR_SAFE_CLOSED=1: R4', the safe runs closed forever (agents/safe-fresh.md, 5) */
 int SafeCheckOn(void);  /* PELCR_SAFE_CHECK: every product with fused letters checked on the expanded words */
 
 letter MakeFused(long entry, wexp m);
@@ -51,19 +53,23 @@ wexp FusedT(letter f);                 /* T: the threshold of the crossing from 
 int FusedSafe(letter f);               /* T = 0: a fresh generator of lift D + 1 */
 letter FusedLetter(letter f, int i);   /* its letter i, at the relative index */
 long FusedSuffix(letter f);            /* the entry of x_2 .. x_r (r >= 3), -1 if the table is full */
+long FusedSuffixFrom(letter f, int k); /* the entry of x_{k+1} .. x_r (r - k >= 2), -1 if the table is full */
+int FusedIsPrefix(letter s, letter l);  /* the run of s is a proper prefix of the run of l */
 int FusedExpand(letter f, letter *out);  /* the run of f, with the indices of its letters */
 
 int FuseWord(letter *l, int n);        /* the runs of a canonical word fused, in place; the new length */
+int FuseWordKeep(letter *l, int n, const letter *keep, int nkeep); /* the same, the safe runs of keep atomic */
 int ExpandFused(const letter *l, int n, letter *out, int room); /* the fused letters written out */
 int WordXLetters(const letter *l, int n);  /* letters with the fused runs written out */
 int WeightXLetters(const weight *w);
 int WeightHasFused(const weight *w);
-weight *WeightExpanded(const weight *w);   /* malloc'ed, the fused runs written out */
+int WeightSentLetters(const weight *w);    /* its letters when it leaves the process (MessagePack) */
+weight *WeightExpanded(const weight *w);   /* malloc'ed, the fused runs written out, with markers if they fit */
 int WeightRefuse(weight *w);               /* a received weight fused again: the letters saved */
 
 /* statistics (PrintResult) */
-extern long fz_runs, fz_blocks, fz_anns, fz_opened, fz_mixed, fz_mixed_pending, fz_checked, fz_check_skipped;
-extern long fz_letters_saved, fz_refused, fz_refused_letters, fz_expanded_sent;
+extern long fz_runs, fz_blocks, fz_anns, fz_prefixes, fz_opened, fz_closed, fz_mixed, fz_mixed_pending, fz_checked, fz_check_skipped;
+extern long fz_kept, fz_keep_toolong, fz_letters_saved, fz_refused, fz_refused_letters, fz_expanded_sent;
 void FusedPrintStats(void);
 
 #endif

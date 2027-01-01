@@ -138,11 +138,25 @@ Le voci sulla fusione qui sopra passano a questo filone.
       (un fan di lift 2 o 3 e un suo ramo, per esempio w(4,2) !1 w(2,0)) contro una corsa più lunga che comincia
       con le stesse lettere allo stesso livello, cioè una copia che ADDREV ha allungato e `WeightConcat` ha rifuso
       in una voce nuova. Il prodotto classico annichila il prefisso e riesce; R4′ darebbe 0.
-- [ ] Due conseguenze da decidere con Marco. (a) Regola esatta R3′: una lettera fusa contro una corsa che la ha
-      come prefisso si annichila in un passo e lascia il suffisso (nuova voce). (b) Per il generatore chiuso per
-      sempre, il peso ricomposto come sequenza di generatori (primo punto del piano): una corsa safe resta atomica
-      nelle concatenazioni successive (non si espande e non si rifonde in una voce più lunga), così le copie
-      allungate conservano il nome. Poi rimisurare le annichilazioni miste e provare R4′.
+- [x] R3′ e corse safe atomiche (Marco, 2027-01-01 sera; cloud, MEMORY). R3′ (esatta): una lettera fusa contro una
+      corsa che la ha come prefisso si annichila in un passo e lascia il suffisso; 90.796 prefissi nel test
+      differenziale, 0 differenze; le annichilazioni miste vanno a 0 su dd2 I I, 2 2 2 2 I I e dd3 I I. Corse safe
+      atomiche (`PELCR_SAFE=2`, `FuseWordKeep`; marcatori nei messaggi fra rank): anche così 0 annichilazioni miste,
+      le copie si annichilano con R3 e le voci si dimezzano, ma i passi crescono (+21 % su 2 2 2 2 I I al limite 8,
+      8 volte al limite 128). R4′ (`PELCR_SAFE_CLOSED=1`): stessa esecuzione della versione esatta ai limiti 8, 128 e
+      1023, in entrambi i modi.
+- [x] R4′ sugli altri esempi (cloud, MEMORY): con `test_classes.sh` R4′ sbagliava `dd2succ` (1 invece di 256) e un
+      termine casuale del test del read-back (rand51), dove la versione esatta contava annichilazioni miste di un
+      secondo tipo: la corsa fusa contro le stesse lettere non fuse. Aggiunta R3″ (esatta: prefisso comune fra una
+      corsa fusa e lettere scritte per intero): miste a 0 e R4′ giusto anche lì.
+- [x] Batterie complete con R3″ (cloud, 2027-01-01, una dopo l'altra): `test_classes.sh` con `PELCR_SAFE=1
+      PELCR_SAFE_CLOSED=1` (la semantica di BOHM) 45 test, 0 FAIL; con `PELCR_SAFE=2 PELCR_SAFE_CHECK=1` 45 test, 0 FAIL.
+      Attenzione: `make test-nd` ricompila sempre (`test-nd: gcombustion`), quindi due batterie in parallelo nello
+      stesso albero si disturbano.
+- [ ] Sul Mac e su godel: le stesse batterie e `prova-safe.sh` con i modi (`VARIANTS` con `PELCR_SAFE=2` e
+      `PELCR_SAFE_CLOSED=1`); su iulia i tempi a più rank.
+- [ ] R4′ sui termini con lettere esterne (oggi vale solo sulle parole senza); poi la cancellazione delle corse safe di
+      lift 1 (SR1 e SR2 come fili), che toglierebbe composizioni.
 - [ ] Profondità della catena critica con i limiti alti (copia strumentata di `depth-lineage-instrumentation.diff`):
       a parità di limite non cambia, perché l'esecuzione è la stessa.
 - [ ] Più rank con limiti alti: oggi un peso fuso parte espanso e oltre MAXLETTERS lettere il programma si ferma;

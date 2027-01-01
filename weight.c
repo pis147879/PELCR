@@ -329,9 +329,16 @@ WeightToStringBuf(const weight *w, char **buf, size_t *size) {
 void
 WeightComponents(const weight *w, char *u1, size_t size1, char *u0, size_t size0) {
 	const letter *l = WLETTERS_C(w);
-	letter e[4 * MAXLETTERS]; /* room for the fused runs written out */
-	int k, n = 0;
+	letter eb[MAXLETTERS], *e = eb;
+	int k, n = 0, room = WeightXLetters(w); /* the fused runs written out */
 
+	if (room > MAXLETTERS) {
+		e = malloc((size_t)room * sizeof(letter));
+		if (e == NULL) {
+			fprintf(stderr, "(%d) PELCR: no memory to print a fused weight\n", rank);
+			exit(-1);
+		}
+	}
 	if (W_IS_PAIR(w) && w->n1 == 0 && w->t1 == 0)
 		snprintf(u1, size1, "1");
 	else
@@ -346,6 +353,8 @@ WeightComponents(const weight *w, char *u1, size_t size1, char *u0, size_t size0
 			else if (LETTER_KIND(l[k]) == L_F) /* a fused run: its w, written out */
 				n += FusedExpand(l[k], e + n);
 	WordToString(e, n, 0, u0, size0);
+	if (e != eb)
+		free(e);
 }
 
 /* ---- external letters ---- */
