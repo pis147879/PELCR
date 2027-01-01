@@ -89,10 +89,8 @@ elenco in `MEMORY.md`); qui stato e passi aperti._
       `addrev-frontend` avanza fino a `speculative-safe`. dd8 non serve per chiudere.
 - [ ] Costo per composizione (dd7 sequenziale): allocatore a blocchi per archi e pesi, prodotto senza
       conversione per le parole corte, meno copie nelle code dei messaggi.
-- [ ] Portare `fusion.patch` (quarta versione: tabella delle voci, commutazione in blocco e annichilazione in
-      O(1), scioglimento del solo primo elemento, cap di ADDREV oltre MAXLETTERS/2, espansione all'invio e
-      rifusione all'arrivo) e rifare le prove di `agents/fusioni.md` con hold: test differenziale del prodotto,
-      stessa esecuzione dell'originale, tempi e memoria su dd3 I I e 2 2 2 2 I I a cap 8, 128, 1023.
+- [x] Portare `fusion.patch` (quarta versione): fatto sul ramo `safe-fresh` come `PELCR_SAFE=1` (2027-01-01,
+      sotto "Safe con generatori fresh").
 - [ ] Poi su iulia: tempi a 1, 8, 16 rank con e senza fusione, con hold (dd5-dd7, dd3 I I con budget).
 - [ ] Dizionario delle voci per coppia di rank (oggi i messaggi portano le parole espanse) e concatenazione
       senza espansione (serve per andare senza limite su 2 2 2 2 I I).
@@ -104,12 +102,53 @@ combinato. BOHM senza safe (`NOSAFE=1 scripts/run_bohm.sh`, MEMORY 2026-12-30): 
 interazioni, dd3 I I non finisce; PELCR con ADDREV senza safe: 2 2 2 2 I I da 840.297 a 50.696 composizioni.
 Le voci sulla fusione qui sopra passano a questo filone.
 
-- [ ] Ramo nuovo da `addrev-frontend`, dopo la chiusura.
-- [ ] Tre varianti sugli stessi termini: atomizzazione originale (`PELCR_REV=0`), ADDREV senza safe, ADDREV con
-      generatori fresh. Termini con catene di generatori diversi: dd2 I I, 2 2 2 I I, 2 2 2 2 I I, dd3 I I. Misure:
-      composizioni, passi del prodotto, profondità della catena critica, contro BOHM con e senza safe.
-- [ ] Controllo safe sul peso ricomposto, non sui frammenti: la fusione non deve cambiare il trasporto attraverso
-      il peso (da dimostrare, nel paper e con il test differenziale del prodotto).
+- [x] Ramo `safe-fresh` da `addrev-frontend` a 0548608 (Marco, 2026-12-31, su `origin`).
+- Piano approvato da Marco il 2027-01-01 (d'accordo anche Codex). Due linee: (1) safe con generatori fresh: ADDREV
+  riunisce le catene unarie in una parola, i safe la riatomizzano fondendo gli effetti su un generatore nuovo;
+  (2) trasporto pigro. Ordine pratico: definizione formale del peso safe e del generatore fresh; test
+  differenziale su dd2 I I; implementazione minima spenta per default; 2 2 2 I I e 2 2 2 2 I I; dd3 I I; solo
+  dopo trasporto pigro e grafi ELL. Poi, in quest'ordine: varianti larghe di `expexp3bis` (64 e 256 copie
+  esterne) e limite della latenza sulla catena di circa 65.590 livelli (valutazione ad albero per
+  associatività?), scala dd7/dd8 con meno lavoro, condivisione degli sharing operator e dizionario per coppia di
+  rank, infine fusione delle parole, allocatori e copie del backend (con il canale in memoria condivisa, sotto
+  "Prestazioni e parallelismo").
+- [x] Definizione formale (2027-01-01, `agents/safe-fresh.md`): corsa safe se $T=B$ (Proposizione 1: allora agisce
+  come un generatore di lift $D+1$ su ogni lettera fuori dal suo livello; comprende SR1-SR3, esclude SR4);
+  controllo sul peso ricomposto (due frammenti safe possono dare un tutto non safe e viceversa); regole esatte
+  R1-R4 e Teorema 1 (stesso prodotto delle parole espanse); generatore chiuso per sempre (R4′, semantica di BOHM)
+  esatto se e solo se non ci sono annichilazioni miste (Proposizione 2, dalla separazione dei nomi di Safe-PELCR).
+- [x] Implementazione (2027-01-01, MEMORY): `PELCR_SAFE=1` (spento per default), `fused.c` e `h/fused.h`, lettera
+  fusa di tipo 0 (libero) accanto a `L_RUN`; regole in `symbolic.c`; espansione all'invio e rifusione all'arrivo;
+  limite di ADDREV contato sulle lettere espanse e, con `PELCR_SAFE=1`, oltre MAXLETTERS/2; `PELCR_SAFE_CHECK=1`
+  controlla ogni prodotto con lettere fuse contro quello delle parole espanse; contatore delle annichilazioni
+  miste.
+- [x] Test differenziale (cloud, 2027-01-01, MEMORY): `make test-safe` (parole casuali con catene e corse fuse a
+  confini casuali, tre impostazioni dei flag: 600.000 coppie, 0 differenze; due mutazioni delle regole trovate
+  subito) e `scripts/prova-safe.sh` (dd2 I I, 2 2 2 I I, 2 2 2 2 I I, dd3 I I con budget: stessa forma normale
+  nelle tre varianti, stessa esecuzione di ADDREV con e senza fusione, a limite 8 e 32).
+- [x] Limiti di ADDREV più alti (cloud, MEMORY): 2 2 2 2 I I da 64.380 composizioni (limite 8) a 13.748 (32; senza
+  fusione si ferma: peso oltre 64 lettere), 6.092 (128), 2.372 (512), 2.092 (1023), 1.756 (4096); BOHM 260.
+- [x] `scripts/test_classes.sh` con `PELCR_SAFE=1 PELCR_SAFE_CHECK=1` (cloud, NP 1 2 4, stress a 4 e 8,
+      `MPIRUNFLAGS=--oversubscribe`, 2027-01-01): 45 test, 0 FAIL. Senza `PELCR_SAFE` `scripts/prova-spec.sh` dà gli
+      stessi numeri di prima (50 coppie uguali, passi come nel MEMORY del 2026-12-28).
+- [ ] Sul Mac o su iulia: `scripts/prova-safe.sh` con limiti alti (`VARIANTS`, `COMPARE=none`) e dd3 I I più lungo
+      (`FIRES_dd3II`); test_classes con `PELCR_SAFE=1` a più rank.
+- [x] Annichilazioni miste classificate (cloud, 2027-01-01, copia con un log, MEMORY): dd2 I I 2, 2 2 2 2 I I 4-6,
+      dd3 I I 12 con 200.000 fires (2 2 2 I I nessuna). Sono tutte dello stesso tipo: una corsa safe di due lettere
+      (un fan di lift 2 o 3 e un suo ramo, per esempio w(4,2) !1 w(2,0)) contro una corsa più lunga che comincia
+      con le stesse lettere allo stesso livello, cioè una copia che ADDREV ha allungato e `WeightConcat` ha rifuso
+      in una voce nuova. Il prodotto classico annichila il prefisso e riesce; R4′ darebbe 0.
+- [ ] Due conseguenze da decidere con Marco. (a) Regola esatta R3′: una lettera fusa contro una corsa che la ha
+      come prefisso si annichila in un passo e lascia il suffisso (nuova voce). (b) Per il generatore chiuso per
+      sempre, il peso ricomposto come sequenza di generatori (primo punto del piano): una corsa safe resta atomica
+      nelle concatenazioni successive (non si espande e non si rifonde in una voce più lunga), così le copie
+      allungate conservano il nome. Poi rimisurare le annichilazioni miste e provare R4′.
+- [ ] Profondità della catena critica con i limiti alti (copia strumentata di `depth-lineage-instrumentation.diff`):
+      a parità di limite non cambia, perché l'esecuzione è la stessa.
+- [ ] Più rank con limiti alti: oggi un peso fuso parte espanso e oltre MAXLETTERS lettere il programma si ferma;
+      serve il dizionario delle voci per coppia di rank (voce = (rank, indice)).
+- [ ] Concatenazione senza espansione (`canon_word` lavora sulle parole espanse: oltre il limite 4096 il tempo per
+      composizione cresce; senza limite non finisce).
 - [ ] dd3 I I: l'esplosione non viene dalle catene unarie; servono le regole SR su configurazioni non unarie.
 - [ ] Studio: fusione in avanti al passo t (l'unarietà è nota senza aspettare l'EOT) al posto del messaggio
       ADDREV all'indietro; meno dipendenza dall'ordine, forse senza hold.
@@ -135,6 +174,9 @@ Le voci sulla fusione qui sopra passano a questo filone.
       senza cambiare quali parole si incontrano poi (gli incontri dipendono dai nodi che i trasporti creano), e da
       dimostrare.
 - [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
+- [ ] Trasporto pigro (linea 2 del piano del 2027-01-01): prima la definizione formale e una proposizione di
+      correttezza (gli incontri fra parole restano gli stessi; famiglie, forme normali e annichilazioni invariate),
+      poi l'implementazione dietro una variabile d'ambiente.
 
 ### Termini di ELL e LLL (dal 2026-12-30)
 
@@ -604,6 +646,16 @@ latenza di un livello. dd7 con hold: 6 M livelli × 16 µs ≈ 96 s, il tempo mi
 latenza per livello (memoria condivisa nel nodo, catena critica sullo stesso rank), catena più corta (safe,
 fusione), più termini insieme nel backend.
 
+- [ ] Canale fra rank in memoria condivisa (proposta di Claude, 2026-12-31; Marco: prima dei safe conviene
+      abbassare il costo della comunicazione, perché i safe riducono comunque il parallelismo potenziale; nel piano
+      del 2027-01-01 va fra le ottimizzazioni strutturali del backend, dopo safe fresh e trasporto pigro). Un salto
+      della catena critica costa circa 20 µs e le opzioni del ciclo spostano il tempo fra buffer, viaggio e coda
+      senza ridurlo. Proposta: su una macchina sola un anello per rank ricevente in una finestra MPI-3 condivisa
+      (`MPI_Win_allocate_shared`), una copia sola (niente buffer di `MPI_Bsend`, niente vader, niente matching), ordine
+      per coppia di rank conservato, anello pieno → coda locale (niente più `MPI_ERR_BUFFER`), ricezione dopo ogni
+      azione, aggregazione tolta. Prima un micro-benchmark di ping-pong su iulia (stesso socket e fra socket),
+      poi un'interfaccia unica per invii e ricezioni con l'implementazione MPI di oggi, poi `PELCR_CHAN=shm`.
+
 Diagnosi del 2026-12-19 ("non c'è più speedup"; `OUTPUT/speedup-2026-12-19/risultati.txt`): non è una regressione
 (bisezione su dd4 a 1 e 2 rank da 2fdae2f a 5a1a54f: 2 rank sempre più lenti di 1). A 2 rank ogni azione costa
 circa il doppio (BookTable, cache miss sul nodo destinazione, impacchettamento, copia di `MPI_Bsend`, progressione
@@ -784,6 +836,11 @@ Stato: avviato il 2026-10-29; immagini pronte, manca la scelta.
   (2026-12-30). `mult` e `Mult` sono parole riservate (moltiplicazione) e non si possono usare come nomi.
 - Grafi di `pelcrexamples/inputs`: `expold`, `f2_4` e `pred2` vanno in segfault in `EotArrival`, `dd5Iq` in
   `NodeCombustion` (2026-12-30); la versione del 2006 esegue `expold`.
+- Un grafo GML letto da un frontend (fsink, `prova-hold.sh` con `MODES=fsink`): il backend va in segfault in
+  `StoreBookedAddress` (`table_iget`, indirizzo 0x4), già con `inputs/expexp3bis.plcr` a 2 rank (cloud,
+  2026-12-31). In locale lo stesso grafo va a 1, 2, 3 e 4 rank.
+- `MPI_ERR_BUFFER` (buffer di `MPI_Bsend` a dimensione fissa, 150 buffer di aggregazione): anche una variante di
+  `expexp3bis` con 64 copie dell'intero esterno a 2 rank, 2 run su 2 (a 3 e 4 rank va; cloud, 2026-12-31).
 - Terzo termine di `longid` (`rec` con `if`) a più rank: si blocca.
 - `kdd` con `-fires` va in segfault a -O0 (non a -O2); su un processo kdd non termina (garbage dell'argomento
   divergente cancellato).

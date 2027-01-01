@@ -55,6 +55,7 @@ extern long message_long_weights; /* weights longer than MSGLETTERS letters, all
 void MessageSetWeight(struct messaggio *m, const weight *w);
 void MessageFreeWeight(struct messaggio *m);
 int MessagePack(char *out, struct messaggio *m);
+size_t MessagePackBound(struct messaggio *m); /* bytes of the record, the fused runs written out */
 int MessageUnpack(struct messaggio *m, const char *in);
 void PrintMessageStats(void);
 

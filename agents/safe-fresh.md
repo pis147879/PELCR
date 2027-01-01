@@ -129,15 +129,12 @@ Il prodotto con R1-R4 e `product1` su $\hat a,\hat b$ hanno:
 Verifica in Safe-PELCR (`fused_differential.py`, quarta versione): 0 differenze su 300.000 coppie di parole casuali
 fino a 20 lettere e su 100.000 fino a 120. Va rifatta sul porting (sezione 8).
 
-**Corollario 1.** La macchina con le lettere fuse fa le stesse esecuzioni della macchina senza fusione, a parità
-di scelte di scheduling, se sono soddisfatte due condizioni:
-
-- il limite di ADDREV si conta sulle lettere espanse;
-- ogni controllo di lunghezza si fa sulle lettere espanse.
-
-"Le stesse esecuzioni" vuol dire stesse composizioni, fires, ottimizzazioni dell'uno, famiglie e grafo finale
-dopo l'espansione. Cambia solo il costo di ogni passo. Safe-PELCR ha già confrontato 28 configurazioni con
-l'originale.
+**Corollario 1.** Se il limite di ADDREV si conta sul peso espanso (con le catene che un prodotto ne farebbe), la
+macchina con le lettere fuse fa le stesse esecuzioni della macchina senza fusione, a parità di scelte di
+scheduling. "Le stesse esecuzioni" vuol dire stesse composizioni, fires, ottimizzazioni dell'uno, famiglie e
+grafo finale dopo l'espansione. Cambia solo il costo di ogni passo. Fa eccezione solo il caso in cui l'originale
+si ferma per un peso troppo lungo: la versione fusa controlla la lunghezza del peso fuso e prosegue. Safe-PELCR ha
+già confrontato 28 configurazioni con l'originale.
 
 **Trasporto.** Il 99,3 % delle composizioni di dd3 I I sono trasporti (MEMORY, 2026-12-30). Per il Lemma
 "Transport" del paper, se $B_X>T_Y$ allora $X^*Y=Y(\tau_{D(Y)}X)^*$. Con le lettere fuse:
@@ -220,11 +217,16 @@ Sono ipotesi da misurare.
   partono espansi.
 - **Prodotto** (`symbolic.c`): R1, R3 e R4 in `product_core` quando le parole non hanno lettere esterne; i token
   della lettera fusa in `to_tokens` e `from_tokens`.
-- **Limiti e stampe.** Il limite di ADDREV e `WeightCheck` contano le lettere espanse (Corollario 1). Stampe e dump
-  espandono le lettere fuse.
+- **Limiti e stampe.** Il limite di ADDREV conta le lettere espanse, con le catene che un prodotto ne farebbe
+  (Corollario 1). Con `PELCR_SAFE=1` il limite può superare MAXLETTERS/2: solo il peso fuso deve stare in
+  MAXLETTERS lettere, e `WeightConcat` lavora in un buffer di qualunque lunghezza. Stampe e dump espandono le
+  lettere fuse.
 - **Statistiche.** Corse fuse, voci, quante safe, R1, R3, scioglimenti, annichilazioni miste.
-- **`PELCR_SAFE_CHECK=1`.** Ogni prodotto con lettere fuse si ricalcola sulle parole espanse con `product1`; a una
-  differenza il programma si ferma. È il test differenziale dentro la macchina.
+- **`PELCR_SAFE_CHECK=1`.** Ogni prodotto con lettere fuse si ricalcola sulle parole espanse; a una differenza il
+  programma si ferma. È il test differenziale dentro la macchina. I prodotti le cui parole espanse superano
+  MAXLETTERS lettere non si controllano (si contano a parte).
+- **Più rank.** Oltre MAXLETTERS lettere espanse un peso fuso non può partire verso un altro rank: serve il
+  dizionario delle voci per coppia di rank.
 
 ## 8. Verifiche e misure (passi 2, 4, 5)
 
@@ -240,3 +242,29 @@ Sono ipotesi da misurare.
    - il contatore `mixed`;
    - il confronto con BOHM con e senza safe (`scripts/run_bohm.sh`, `NOSAFE=1`);
    - poi gli stessi termini con limiti di ADDREV più alti.
+
+## 9. Stato (2027-01-01)
+
+Implementazione, test e misure: `agents/MEMORY.md`, sezione "Ramo `safe-fresh`".
+
+- `make test-safe`: 600.000 coppie di parole casuali, 0 differenze.
+- `scripts/prova-safe.sh`: su dd2 I I, 2 2 2 I I, 2 2 2 2 I I e dd3 I I (con budget) le tre varianti danno la stessa
+  forma normale, e ADDREV con e senza fusione fa la stessa esecuzione.
+- **Passi del prodotto** da −14 % (2 2 2 I I) a −72 % (2 2 2 2 I I).
+- **Composizioni di 2 2 2 2 I I al crescere del limite di ADDREV:**
+
+  | limite | composizioni |
+  |---:|---:|
+  | 8 | 64.380 |
+  | 32 | 13.748 (senza fusione si ferma) |
+  | 4096 | 1.756 |
+
+  BOHM fa 260 interazioni.
+- **Annichilazioni miste:** ci sono su dd2 I I, 2 2 2 2 I I e dd3 I I, e il generatore chiuso per sempre (R4′)
+  cambierebbe queste esecuzioni. Sono tutte dello stesso tipo. Una corsa safe di due lettere (un fan e un suo ramo)
+  incontra una copia di sé che ADDREV ha allungato e `WeightConcat` ha rifuso in una voce più lunga. Il prodotto
+  classico annichila il prefisso e riesce.
+- **Due passi possibili** (ROADMAP):
+  - una regola esatta R3′ per il prefisso;
+  - per R4′, il peso ricomposto come sequenza di generatori: una corsa safe resta atomica nelle concatenazioni,
+    così le copie allungate conservano il nome.

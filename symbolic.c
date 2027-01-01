@@ -124,6 +124,8 @@ WordExpandedLength(const letter *l, int n) {
 	for (k = 0; k < n; k++)
 		if (LETTER_KIND(l[k]) == L_RUN && k > 0)
 			e += (int)((LETTER_EXP(l[k]) - LETTER_EXP(l[k - 1])) / RUN_STEP(l[k]));
+		else if (LETTER_KIND(l[k]) == L_F)
+			e += FusedLength(l[k]);
 		else
 			e++;
 	return e;
@@ -563,6 +565,12 @@ product_external(const letter *a, int na, const letter *b, int nb, tokbuf *a1, t
 
 static int product_core(int, const letter *, int, const letter *, int, tokbuf *, tokbuf *);
 
+/* the flags of product_core: the speculative blocks (PELCR_SPEC) and the words without external letters
+   or choices, where the rules of the fused letters apply (PELCR_SAFE); with external letters the ordinary
+   route keeps the updates of the reference counts of the external constants letter by letter */
+#define PF_SPEC 1
+#define PF_PLAIN 2
+
 /* The speculative product (PELCR_SPEC=1, experimental, off by default; from Safe-PELCR,
    code/speculative/spec.patch, ported to the chains of a repeated w).  A block of w letters met
    by a positive "!g" is crossed in one step: the bang commutes with each w while it stays above
@@ -589,7 +597,7 @@ SpecOn(void) {
 
 /* x begins with w, y with a positive bang; -1: the classical rules go on */
 static int
-block_step(const letter *x, int nx, const letter *y, int ny, tokbuf *rx, tokbuf *ry, int left) {
+block_step(int fl, const letter *x, int nx, const letter *y, int ny, tokbuf *rx, tokbuf *ry, int left) {
 	wexp gap = BANG_VALUE(y[0]), level = 0, pending = 0, next;
 	letter tmp[MAXTOK];
 	const letter *tail;
@@ -628,7 +636,7 @@ block_step(const letter *x, int nx, const letter *y, int ny, tokbuf *rx, tokbuf 
 		n = with_head(MakeBang(gap), tail, n, tmp);
 		tail = tmp;
 	}
-	ok = left ? product_core(1, x + stop, nx - stop, tail, n, rx, ry) : product_core(1, tail, n, x + stop, nx - stop, ry, rx);
+	ok = left ? product_core(fl, x + stop, nx - stop, tail, n, rx, ry) : product_core(fl, tail, n, x + stop, nx - stop, ry, rx);
 	if (!ok)
 		return 0;
 	if (level)
@@ -654,6 +662,134 @@ plain_tokens(const letter *t, int n) {
 	return 1;
 }
 
+/* ---- the rules of the fused letters (PELCR_SAFE, h/fused.h, agents/safe-fresh.md section 4) ---- */
+
+/* the tokens of the fused letter at the head of x written out, then the rest of x */
+static int
+fz_tokens(const letter *x, int nx, letter *out) {
+	int len = FusedLength(x[0]), i, j = 0;
+	wexp prev = 0;
+	if (2 * len + nx > MAXTOK)
+		tok_overflow();
+	for (i = 0; i < len; i++) {
+		letter y = FusedLetter(x[0], i);
+		wexp n = LETTER_EXP(y);
+		if (n > prev) {
+			out[j++] = MakeBang(n - prev);
+			prev = n;
+		}
+		out[j++] = LETTER_WITH_EXP(y, 0);
+	}
+	memcpy(out + j, x + 1, (size_t)(nx - 1) * sizeof(letter));
+	return j + nx - 1;
+}
+
+/* R4, the dissolution: the fused letter at the head of x becomes its first letter, the increment to the
+   second one and the rest of the run (still fused when it has at least two letters), then the rest of x */
+static int
+fz_peel(const letter *x, int nx, letter *out) {
+	int j = 0, len = FusedLength(x[0]);
+	letter first = FusedLetter(x[0], 0), second = FusedLetter(x[0], 1);
+	if (nx + 3 > MAXTOK)
+		tok_overflow();
+	out[j++] = LETTER_WITH_EXP(first, 0);
+	if (LETTER_EXP(second) > 0)
+		out[j++] = MakeBang(LETTER_EXP(second));
+	if (len == 2)
+		out[j++] = LETTER_WITH_EXP(second, 0);
+	else {
+		long sfx = FusedSuffix(x[0]);
+		if (sfx < 0) /* the table is full: the whole run written out */
+			return fz_tokens(x, nx, out);
+		out[j++] = MakeFused(sfx, 0);
+	}
+	memcpy(out + j, x + 1, (size_t)(nx - 1) * sizeof(letter));
+	return j + nx - 1;
+}
+
+/* the name of the first generator met at the head of an operand (-1: not a w) */
+static long
+fz_first_name(letter h) {
+	int k = LETTER_KIND(h);
+	if (k == L_W || k == L_RUN)
+		return GEN_INDEX(h);
+	if (k == L_F)
+		return GEN_INDEX(FusedLetter(h, 0));
+	return -1;
+}
+
+/* R1: x begins with a fused letter, y with a positive "!g".  If g > T the run is crossed from above in one
+   step: the opposite increment becomes g + D - span, the fused letter is restored on its side and "!span"
+   is put in front of the opposite result.  Otherwise R4. */
+static int
+fused_block(int fl, const letter *x, int nx, const letter *y, int ny, tokbuf *rx, tokbuf *ry, int left) {
+	letter tmp[MAXTOK];
+	wexp g = BANG_VALUE(y[0]), T = FusedT(x[0]), D = FusedD(x[0]), span = FusedSpan(x[0]);
+	int n, ok;
+	if (g > T && g + D - span <= WEXP_MAX) {
+		wexp gap = g + D - span;
+		const letter *tail = y + 1;
+		n = ny - 1;
+		if (gap) {
+			n = with_head(MakeBang(gap), tail, n, tmp);
+			tail = tmp;
+		}
+		fz_blocks++;
+		ok = left ? product_core(fl, x + 1, nx - 1, tail, n, rx, ry) : product_core(fl, tail, n, x + 1, nx - 1, ry, rx);
+		if (!ok)
+			return 0;
+		if (span)
+			tb_prefix(ry, MakeBang(span));
+		tb_prefix(rx, x[0]);
+		return left ? 9 : 8;
+	}
+	fz_opened++;
+	n = fz_peel(x, nx, tmp);
+	return left ? product_core(fl, tmp, n, y, ny, rx, ry) : product_core(fl, y, ny, tmp, n, ry, rx);
+}
+
+/* a fused letter at the head of a or b: R1 (crossed from above), R3 (two copies of the same run at the
+   same index annihilate), otherwise R4 on the fused heads.  A dissolution of a safe run at its own index
+   against a letter with the name of its first letter is a mixed annihilation (agents/safe-fresh.md,
+   section 5): counted if the whole product succeeds (product) */
+static int
+fused_step(int fl, const letter *a, int na, const letter *b, int nb, tokbuf *a1, tokbuf *b1) {
+	letter ta[MAXTOK], tbb[MAXTOK];
+	int ka = LETTER_KIND(a[0]), kb = LETTER_KIND(b[0]), r;
+	if (fl & PF_PLAIN) {
+		if (ka == L_F && kb == L_BANG)
+			return fused_block(fl, a, na, b, nb, a1, b1, 1);
+		if (kb == L_F && ka == L_BANG)
+			return fused_block(fl, b, nb, a, na, b1, a1, 0);
+		if (ka == L_F && kb == L_F && LETTER_PAYLOAD(a[0]) == LETTER_PAYLOAD(b[0])) {
+			wexp span = FusedSpan(a[0]);
+			fz_anns++;
+			r = product_core(fl, a + 1, na - 1, b + 1, nb - 1, a1, b1);
+			if (!r)
+				return 0;
+			if (span) {
+				tb_prefix(a1, MakeBang(span));
+				tb_prefix(b1, MakeBang(span));
+			}
+			return 4;
+		}
+	}
+	if (((ka == L_F && FusedSafe(a[0])) || (kb == L_F && FusedSafe(b[0]))) && fz_first_name(a[0]) >= 0
+	    && fz_first_name(a[0]) == fz_first_name(b[0]))
+		fz_mixed_pending++;
+	fz_opened++;
+	if (ka == L_F) {
+		na = fz_peel(a, na, ta);
+		a = ta;
+	}
+	if (kb == L_F) {
+		nb = fz_peel(b, nb, tbb);
+		b = tbb;
+	}
+	return product_core(fl, a, na, b, nb, a1, b1);
+}
+/* ---- end of the rules of the fused letters ---- */
+
 /* a^* b = b1 a1^* on two words in token form; 0 if a^* b = 0.  The return value tells
    which rule applied (40, 42: change of polarity, see NodeCombustion). */
 static int
@@ -676,6 +812,9 @@ product_core(int spec, const letter *a, int na, const letter *b, int nb, tokbuf 
 	hb = b[0];
 	ka = LETTER_KIND(ha);
 	kb = LETTER_KIND(hb);
+
+	if (ka == L_F || kb == L_F)
+		return fused_step(spec, a, na, b, nb, a1, b1);
 
 	if (ka == L_RUN || kb == L_RUN) {
 		if (ka == L_RUN && kb == L_BANG) {
@@ -729,12 +868,12 @@ product_core(int spec, const letter *a, int na, const letter *b, int nb, tokbuf 
 		}
 	}
 
-	if (spec && (ka == L_W) && (kb == L_BANG)) {
-		r = block_step(a, na, b, nb, a1, b1, 1);
+	if ((spec & PF_SPEC) && (ka == L_W) && (kb == L_BANG)) {
+		r = block_step(spec, a, na, b, nb, a1, b1, 1);
 		if (r >= 0)
 			return r;
-	} else if (spec && (kb == L_W) && (ka == L_BANG)) {
-		r = block_step(b, nb, a, na, b1, a1, 0);
+	} else if ((spec & PF_SPEC) && (kb == L_W) && (ka == L_BANG)) {
+		r = block_step(spec, b, nb, a, na, b1, a1, 0);
 		if (r >= 0)
 			return r;
 	}
@@ -880,6 +1019,8 @@ to_tokens(const letter *l, int n, wexp tend, letter *out) {
 			continue;
 		}
 		out[j++] = LETTER_WITH_EXP(l[k], 0);
+		if (LETTER_KIND(l[k]) == L_F) /* after a fused letter the index of its last letter */
+			cur += FusedSpan(l[k]);
 	}
 	if (tend > cur)
 		out[j++] = MakeBang(tend - cur);
@@ -907,6 +1048,8 @@ from_tokens(const letter *tok, int n, letter *out, int room, wexp *tend) {
 			if (j >= room)
 				WeightCheck(MAXLETTERS + 1, "product");
 			out[j++] = LETTER_WITH_EXP(tok[k], cur);
+			if (LETTER_KIND(tok[k]) == L_F)
+				cur += FusedSpan(tok[k]);
 		}
 	}
 	WeightExpCheck(cur);
@@ -923,6 +1066,11 @@ erase_word(const letter *l, int n, letter *out) {
 	for (k = 0; k < n; k++)
 		if (IS_GEN_LETTER(l[k]) || LETTER_KIND(l[k]) == L_RUN)
 			out[j++] = l[k];
+		else if (LETTER_KIND(l[k]) == L_F) {
+			if (j + FusedLength(l[k]) > MAXTOK)
+				tok_overflow();
+			j += FusedExpand(l[k], out + j);
+		}
 	return CompressWord(out, j);
 }
 
@@ -983,24 +1131,168 @@ classical_tokens(weight *w, const tokbuf *r) {
 	w->one = 0;
 }
 
+/* ---- PELCR_SAFE_CHECK: a product with fused letters against product_core on the words written out ---- */
+
+/* the tokens of a word with its fused letters written out */
+static int
+fz_plain_tokens(const letter *t, int n, letter *out) {
+	int k, i, j = 0;
+	if (WordXLetters(t, n) > MAXLETTERS) /* too long for the classical product: not checked */
+		return -1;
+	for (k = 0; k < n; k++) {
+		if (LETTER_KIND(t[k]) == L_F) {
+			wexp prev = 0;
+			for (i = 0; i < FusedLength(t[k]); i++) {
+				letter y = FusedLetter(t[k], i);
+				if (j + 2 > MAXTOK)
+					return -1;
+				if (LETTER_EXP(y) > prev) {
+					out[j++] = MakeBang(LETTER_EXP(y) - prev);
+					prev = LETTER_EXP(y);
+				}
+				out[j++] = LETTER_WITH_EXP(y, 0);
+			}
+		} else {
+			if (j + 1 > MAXTOK)
+				return -1;
+			out[j++] = t[k];
+		}
+	}
+	return j;
+}
+
+/* the letters of a result written out one at a time (chains and fused runs), without a buffer: the
+   comparison of two results of any length */
+typedef struct fz_it {
+	const tokbuf *r;
+	int k;      /* the token */
+	long sub;   /* the copy of a chain, the letter of a fused run */
+	wexp cur;   /* the index before the token; at the end, the index at the end */
+} fz_it;
+
+static int
+fz_next(fz_it *it, letter *out) {
+	while (it->k < MAXTOK) {
+		letter x = it->r->t[it->k];
+		int kind = LETTER_KIND(x);
+		if (kind == L_BANG) {
+			it->cur += BANG_VALUE(x);
+			it->k++;
+		} else if (kind == L_RUN) {
+			*out = run_letter(x, it->cur + (wexp)it->sub * RUN_STEP(x));
+			if (++it->sub == RUN_TOK_COUNT(x)) {
+				it->cur += (wexp)(RUN_TOK_COUNT(x) - 1) * RUN_STEP(x);
+				it->sub = 0;
+				it->k++;
+			}
+			return 1;
+		} else if (kind == L_F) {
+			letter y = FusedLetter(x, (int)it->sub);
+			*out = LETTER_WITH_EXP(y, it->cur + LETTER_EXP(y));
+			if (++it->sub == FusedLength(x)) {
+				it->cur += FusedSpan(x);
+				it->sub = 0;
+				it->k++;
+			}
+			return 1;
+		} else {
+			*out = LETTER_WITH_EXP(x, it->cur);
+			it->k++;
+			return 1;
+		}
+	}
+	return 0;
+}
+
+static int
+fz_same_result(const tokbuf *x, const tokbuf *y) {
+	fz_it a = {x, x->s, 0, 0}, b = {y, y->s, 0, 0};
+	letter la, lb;
+	int ea, eb;
+	for (;;) {
+		ea = fz_next(&a, &la);
+		eb = fz_next(&b, &lb);
+		if (ea != eb || (ea && la != lb))
+			return 0;
+		if (!ea)
+			return a.cur == b.cur;
+	}
+}
+
+static int
+fz_has(const letter *t, int n) {
+	int k;
+	for (k = 0; k < n; k++)
+		if (LETTER_KIND(t[k]) == L_F)
+			return 1;
+	return 0;
+}
+
 /* stable form in Lambda*_nd: a^* b = b1 a1^* (0 if a^* b = 0); a1 and b1 have room for
    MAXLETTERS letters */
 int
 product(const weight *a, const weight *b, weight *a1, weight *b1) {
 	letter ta[MAXTOK], tb[MAXTOK], c[MAXTOK];
 	tokbuf r1, s1, r0, s0;
-	int na, nb, nc, out;
+	int na, nb, nc, out, fl;
 
 	if (!W_IS_PAIR(a) && !W_IS_PAIR(b)) {
+		int check = 0, ref = 0, fam = 0;
+		tokbuf cr1, cs1;
 		na = to_tokens(WLETTERS_C(a), a->n1, a->t1, ta);
 		nb = to_tokens(WLETTERS_C(b), b->n1, b->t1, tb);
+		fl = (plain_tokens(ta, na) && plain_tokens(tb, nb)) ? PF_PLAIN : 0;
+		if (fl && SpecOn())
+			fl |= PF_SPEC;
+		if (SafeCheckOn() && (fz_has(ta, na) || fz_has(tb, nb))) {
+			/* the reference: the same product on the words written out, without its side effects on
+			   the counters */
+			letter xa[MAXTOK], xb[MAXTOK];
+			int nxa = fz_plain_tokens(ta, na, xa), nxb = fz_plain_tokens(tb, nb, xb);
+			long steps = spec_steps, probes = spec_probes, blocks = spec_blocks, crossed = spec_crossed,
+			     opened = spec_opened;
+			int families = local_family_reductions;
+			check = (nxa >= 0 && nxb >= 0);
+			if (!check)
+				fz_check_skipped++;
+			else {
+			tb_init(&cr1);
+			tb_init(&cs1);
+			ref = product_core(fl, xa, nxa, xb, nxb, &cr1, &cs1);
+			fam = local_family_reductions - families;
+			local_family_reductions = families;
+			spec_steps = steps;
+			spec_probes = probes;
+			spec_blocks = blocks;
+			spec_crossed = crossed;
+			spec_opened = opened;
+			}
+		}
 		tb_init(&r1);
 		tb_init(&s1);
-		out = product_core(SpecOn() && plain_tokens(ta, na) && plain_tokens(tb, nb), ta, na, tb, nb, &r1, &s1);
+		fz_mixed_pending = 0;
+		{
+			int families = local_family_reductions;
+			out = product_core(fl, ta, na, tb, nb, &r1, &s1);
+			if (check) {
+				fz_checked++;
+				if ((out != 0) != (ref != 0) || local_family_reductions - families != fam
+				    || (out && (!fz_same_result(&r1, &cr1) || !fz_same_result(&s1, &cs1)))) {
+					char sa[4096], sb[4096];
+					fprintf(stderr, "(%d) PELCR_SAFE_CHECK: the product with fused letters differs from the one "
+					        "on the words written out (%d against %d, families %d against %d): %s ^* %s\n",
+					        rank, out, ref, local_family_reductions - families, fam,
+					        WeightToString(a, sa, sizeof(sa)), WeightToString(b, sb, sizeof(sb)));
+					exit(-1);
+				}
+			}
+		}
 		if (out) {
+			fz_mixed += fz_mixed_pending;
 			classical_tokens(a1, &r1);
 			classical_tokens(b1, &s1);
 		}
+		fz_mixed_pending = 0;
 		return out;
 	}
 
@@ -1131,8 +1423,14 @@ canon_merge(letter *out, const letter *b, int nb, const letter *a, int na) {
 	return o;
 }
 
+static int canon_word_room(letter *l, int n, int room);
 static int
 canon_word(letter *l, int n) {
+	return canon_word_room(l, n, 2 * MAXTOK);
+}
+/* the same in a buffer of room letters (WeightConcat with the fused runs: any length) */
+static int
+canon_word_room(letter *l, int n, int room) {
 	int i, sorted = 1, e, cut = -1, twoparts = 1;
 	for (i = 0; i + 1 < n; i++)
 		if (LETTER_EXP(l[i]) > LETTER_EXP(l[i + 1])) {
@@ -1157,7 +1455,7 @@ canon_word(letter *l, int n) {
 			}
 		}
 		e = CompressWord(wo, canon_merge(wo, l, cut, l + cut, n - cut));
-		if (e > 2 * MAXTOK)
+		if (e > room)
 			tok_overflow();
 		memcpy(l, wo, (size_t)e * sizeof(letter));
 		return e;
@@ -1167,7 +1465,7 @@ canon_word(letter *l, int n) {
 	e = expand_word(l, n, expanded, EXPANDED_ROOM);
 	canon_word_flat(expanded, e);
 	e = CompressWord(expanded, e);
-	if (e > 2 * MAXTOK)
+	if (e > room)
 		tok_overflow();
 	memcpy(l, expanded, (size_t)e * sizeof(letter));
 	return e;
@@ -1200,11 +1498,38 @@ WeightConcat(const weight *b, const weight *a, weight *out) {
 	int n1, n0, nb0, na0;
 	wexp t1;
 
-	n1 = b->n1 + a->n1;
-	if (n1 > 2 * MAXTOK)
-		tok_overflow();
-	memcpy(u1, WLETTERS_C(b), (size_t)b->n1 * sizeof(letter));
-	memcpy(u1 + b->n1, WLETTERS_C(a), (size_t)a->n1 * sizeof(letter));
+	if (SafeOn() && !W_IS_PAIR(a) && !W_IS_PAIR(b)) {
+		/* the fused runs (PELCR_SAFE): the words written out in a buffer of any length, the canonical form
+		   of the words without fusion, then the runs of the result fused again; only the fused weight has
+		   to fit MAXLETTERS letters, so PELCR_REV_CAP can exceed MAXLETTERS/2 (rev.c) */
+		static letter *x = NULL;
+		static int xcap = 0;
+		int room = 4 * (WeightXLetters(b) + WeightXLetters(a)) + 8;
+		if (room > xcap) {
+			xcap = room + room / 2;
+			x = (letter *)realloc(x, (size_t)xcap * sizeof(letter));
+			if (x == NULL) {
+				fprintf(stderr, "(%d) PELCR: no memory for a concatenation of %d letters\n", rank, room);
+				exit(-1);
+			}
+		}
+		n1 = ExpandFused(WLETTERS_C(b), b->n1, x, xcap);
+		n1 += ExpandFused(WLETTERS_C(a), a->n1, x + n1, xcap - n1);
+		n1 = canon_word_room(x, n1, xcap);
+		note_expanded(x, n1);
+		t1 = (n1 > 0) ? LETTER_EXP(x[n1 - 1]) : 0;
+		n1 = FuseWord(x, n1);
+		WeightCheck(n1, "WeightConcat");
+		memcpy(WLETTERS(out), x, (size_t)n1 * sizeof(letter));
+		out->n1 = n1;
+		out->n0 = W_CLASSICAL;
+		out->t1 = t1;
+		out->one = 0;
+		return;
+	}
+	/* a pair, or no fusion: the fused runs of a pair written out */
+	n1 = ExpandFused(WLETTERS_C(b), b->n1, u1, 2 * MAXTOK);
+	n1 += ExpandFused(WLETTERS_C(a), a->n1, u1 + n1, 2 * MAXTOK - n1);
 	n1 = canon_word(u1, n1);
 	note_expanded(u1, n1);
 	t1 = (n1 > 0) ? LETTER_EXP(u1[n1 - 1]) : 0;

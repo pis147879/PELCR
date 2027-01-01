@@ -3,9 +3,9 @@ include Makefile.head
 ################ common part
 
 BUILDDIR    = build
-OBJECTS     = $(BUILDDIR)/parser.tab.o $(BUILDDIR)/lex.yy.o $(BUILDDIR)/lean.tab.o $(BUILDDIR)/lean.yy.o $(BUILDDIR)/read_back.o $(BUILDDIR)/dvm.o $(BUILDDIR)/io.o $(BUILDDIR)/graph.o $(BUILDDIR)/symbolic.o $(BUILDDIR)/weight.o $(BUILDDIR)/message.o $(BUILDDIR)/rev.o $(BUILDDIR)/channel.o $(BUILDDIR)/coldsink.o $(BUILDDIR)/distribution.o $(BUILDDIR)/print.o $(BUILDDIR)/main.o $(BUILDDIR)/buildgraph.o $(BUILDDIR)/combustion.o $(BUILDDIR)/globals.o
+OBJECTS     = $(BUILDDIR)/parser.tab.o $(BUILDDIR)/lex.yy.o $(BUILDDIR)/lean.tab.o $(BUILDDIR)/lean.yy.o $(BUILDDIR)/read_back.o $(BUILDDIR)/dvm.o $(BUILDDIR)/io.o $(BUILDDIR)/graph.o $(BUILDDIR)/symbolic.o $(BUILDDIR)/weight.o $(BUILDDIR)/fused.o $(BUILDDIR)/message.o $(BUILDDIR)/rev.o $(BUILDDIR)/channel.o $(BUILDDIR)/coldsink.o $(BUILDDIR)/distribution.o $(BUILDDIR)/print.o $(BUILDDIR)/main.o $(BUILDDIR)/buildgraph.o $(BUILDDIR)/combustion.o $(BUILDDIR)/globals.o
 PARSERSRC = lex.yy.c parser.tab.c lean.tab.c lean.yy.c
-SRCS      = lex.yy.c parser.tab.c lean.tab.c lean.yy.c $(COMPILINGRDIR)read_back.c $(COMPILINGRDIR)dvm.c  $(COMPILINGRDIR)io.c $(COMPILINGRDIR)graph.c $(COMPILINGRDIR)symbolic.c $(COMPILINGRDIR)weight.c $(COMPILINGRDIR)message.c $(COMPILINGRDIR)rev.c $(COMPILINGRDIR)channel.c $(COMPILINGRDIR)coldsink.c $(COMPILINGRDIR)distribution.c $(COMPILINGRDIR)print.c $(COMPILINGRDIR)main.c $(COMPILINGRDIR)buildgraph.c $(COMPILINGRDIR)combustion.c $(COMPILINGRDIR)globals.c
+SRCS      = lex.yy.c parser.tab.c lean.tab.c lean.yy.c $(COMPILINGRDIR)read_back.c $(COMPILINGRDIR)dvm.c  $(COMPILINGRDIR)io.c $(COMPILINGRDIR)graph.c $(COMPILINGRDIR)symbolic.c $(COMPILINGRDIR)weight.c $(COMPILINGRDIR)fused.c $(COMPILINGRDIR)message.c $(COMPILINGRDIR)rev.c $(COMPILINGRDIR)channel.c $(COMPILINGRDIR)coldsink.c $(COMPILINGRDIR)distribution.c $(COMPILINGRDIR)print.c $(COMPILINGRDIR)main.c $(COMPILINGRDIR)buildgraph.c $(COMPILINGRDIR)combustion.c $(COMPILINGRDIR)globals.c
 
 GMLDIR      = GML
 LOGDIR      = LOGS
@@ -79,7 +79,7 @@ CFLAGS    =$(ARCHFLAGS) $(OPTFLAGS)
 CCFLAGS   = $(CFLAGS)
 FFLAGS    = $(OPTFLAGS)
 
-.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd test-lean run nf visore bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
+.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd test-lean test-safe run nf visore bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
 
 default: gcombustion ffi
 
@@ -190,6 +190,15 @@ test4: NP=4
 test4:
 	mkdir -p $(GMLDIR) $(LOGDIR) $(REPORTDIR) $(SCRIPTDIR)
 	$(RUNTEST)
+
+# make test-safe [SAFEPAIRS=300000] [SAFELETTERS=20] [SAFESEED=...]: the differential test of the fused runs
+# (PELCR_SAFE, h/fused.h, agents/safe-fresh.md): random token words with chains and fused runs, the product
+# with the fused letters against the product of the same words without them (tests/safe_differential.c)
+SAFEPAIRS   ?= 300000
+SAFELETTERS ?= 20
+test-safe: $(BUILDDIR)/$(EXECS)
+	$(CC) $(CFLAGS) $(OSFLAGS) -o $(BUILDDIR)/safe_differential tests/safe_differential.c $(filter-out $(BUILDDIR)/symbolic.o $(BUILDDIR)/main.o,$(OBJECTS)) $(LIB_PATH) $(LIB_LIST)
+	ulimit -s unlimited 2>/dev/null; $(BUILDDIR)/safe_differential $(SAFEPAIRS) $(SAFELETTERS) $(SAFESEED)
 
 # NDPELCR: read-back of terms with choices against nf(t) and EX(tau(t)) of the ND-PELCR model
 # (needs NDPELCR_PYTHON=.../ND-VM-PELCR/python, see agents/readback/README.md)

@@ -34,7 +34,9 @@
    node of the final graph, where the paths between its two out-edges must keep the weight B), to
    the edges whose source is a node of the graph builder, to the residuals that leave their node on
    the RIGHT side (a node holds at most one ADDREV), and to weights longer than PELCR_REV_CAP
-   letters (at most MAXLETTERS/2, so that BA fits): the reduction stays the same without it.  Unary:
+   letters (at most MAXLETTERS/2, so that BA fits): the reduction stays the same without it. With the fused
+   runs (PELCR_SAFE, h/fused.h) the length is that of the weight written out, so ADDREV decides as without
+   them, and the limit can exceed MAXLETTERS/2: only the fused weight has to fit.  Unary:
    B is the only edge of its side of n, which it closes (EOTADD_TAG: no other edge will arrive).
    (B, ADDREV) is kept at v as an edge of its seminode with sign REVSIGN: it sends no EOT, it is
    freed with v, and the read-back, the prints and the cold pass skip it.  On by default since 2026-12-30
@@ -68,8 +70,8 @@ RevEnabled(void) {
 		/* the limit to the accumulation of the unary edges: a weight already longer than
 		   REVLETTERS letters is no longer optimized (BA must also fit in MAXLETTERS) */
 		rev_cap = (c != NULL) ? atoi(c) : REVLETTERS;
-		if (rev_cap > MAXLETTERS / 2)
-			rev_cap = MAXLETTERS / 2;
+		if (rev_cap > MAXLETTERS / 2 && !SafeOn())
+			rev_cap = MAXLETTERS / 2; /* with the fused runs only the fused weight has to fit (WeightConcat) */
 	}
 	return rev_enabled;
 }
@@ -92,6 +94,24 @@ rev_length(const weight *w) {
 	if (expanded < 0) {
 		const char *e = getenv("PELCR_RUN_CAP_EXPANDED");
 		expanded = (e != NULL && e[0] != '\0' && e[0] != '0');
+	}
+	if (SafeOn() && WeightHasFused(w) && !W_IS_PAIR(w)) {
+		/* the length of the weight without fusion (agents/safe-fresh.md, Corollary 1): the runs written
+		   out, with the chains a product would have made of them */
+		static letter *x = NULL;
+		static int xcap = 0;
+		int n = WeightXLetters(w);
+		if (n > xcap) {
+			xcap = n + n / 2 + 8;
+			x = realloc(x, (size_t)xcap * sizeof(letter));
+			if (x == NULL) {
+				fprintf(stderr, "(%d) PELCR: no memory for the length of a fused weight\n", rank);
+				exit(-1);
+			}
+		}
+		n = ExpandFused(WLETTERS_C(w), w->n1, x, xcap);
+		n = CompressWord(x, n);
+		return expanded ? WordExpandedLength(x, n) : n;
 	}
 	return expanded ? WeightExpandedLength(w) : W_NLETTERS(w);
 }

@@ -121,7 +121,7 @@ ch_write_record(struct messaggio *m) {
 		blk_open = 1;
 	}
 	ch_reserve(&out_buf, &out_cap,
-	           out_len + sizeof(int) + MESSAGE_FIXED + W_BYTES(MessageWeight(m)) + MESSAGE_FUN);
+	           out_len + MessagePackBound(m));
 	out_len += MessagePack(out_buf + out_len, m);
 	blk_count++;
 	ch_records_out++;

@@ -2101,6 +2101,8 @@ PrintResult() {
 			printf(" (PELCR_SPEC: %ld blocks of w crossed in one step, %ld w in them, %ld blocks stopped by a bang, %ld tried)",
 			       spec_blocks, spec_crossed, spec_opened, spec_probes);
 		printf("\n");
+		if (SafeOn())
+			FusedPrintStats();
 		printf("(%d) loops               :  %ld\n", rank, lastloop);
 		printf("(%d) computing loops     :  %ld\n", rank, computing_loops);
 		printf("(%d) idle loops          :  %ld (%ld)\n", rank, lidle, idle);

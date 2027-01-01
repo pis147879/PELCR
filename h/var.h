@@ -28,6 +28,7 @@
 
 #include "mydefs.h"
 #include "weight.h"
+#include "fused.h"
 #include "pelcr_value.h"
 #include "symbolic.h"
 #include "graph.h"

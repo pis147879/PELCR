@@ -23,7 +23,7 @@
    by n the index of all the letters that follow it.  One letter is a 64-bit
    integer:
 
-       bits 0-2    kind: p, q, w (fan), c (choice), X (external algebra)
+       bits 0-2    kind: p, q, w (fan), c (choice), X (external algebra); a fused run of w (h/fused.h)
        bits 3-42   the index m of the exponential (up to 2^40 - 1: in dd4 it reaches 3069)
        bits 43-63  w(i,l), c(i,l): i in bits 43-55 (0..8191), the lift l in bits 56-63 (0..255)
                    X(i,l): i in bits 43-45 (1..7), l in bits 46-63 (-131072..131071)
@@ -60,6 +60,8 @@ typedef long long wexp; /* an index of the exponential */
 #define L_BANG 6 /* "!n" of the string form, only inside the product (symbolic.c): n in the index field */
 #define L_RUN 7  /* the tail of a chain of a repeated w(i,l) (symbolic.c): in a word the index of the last copy,
                     in the token form of the product the number of copies */
+#define L_F 0    /* a fused run of w letters (PELCR_SAFE, h/fused.h): the entry + 1 in the payload (never the letter
+                    0), the index of its first letter in the index field */
 
 #define WEXP_MAX ((1LL << 40) - 1)
 #define LETTER_KIND(x) ((int)((x)&7u))

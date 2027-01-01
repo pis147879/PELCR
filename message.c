@@ -69,12 +69,28 @@ message_has_fun(const weight *w) {
 }
 
 /* the record of m in out (see h/message.h); m no longer owns its weight */
+/* bytes of the record of m: a weight with fused runs leaves the process written out (h/fused.h) */
+size_t
+MessagePackBound(struct messaggio *m) {
+	const weight *w = MessageWeight(m);
+	size_t letters = WeightHasFused(w) ? (size_t)WeightXLetters(w) : (size_t)W_NLETTERS(w);
+	return sizeof(int) + MESSAGE_FIXED + sizeof(weight) + letters * sizeof(letter) + MESSAGE_FUN;
+}
+
 int
 MessagePack(char *out, struct messaggio *m) {
 	const weight *w = MessageWeight(m);
-	int fun = message_has_fun(w);
-	int len = (int)(sizeof(int) + MESSAGE_FIXED + W_BYTES(w) + (fun ? MESSAGE_FUN : 0));
+	weight *xw = NULL;
+	int fun, len;
 	char *p = out;
+
+	if (WeightHasFused(w)) { /* the fusion table is local to this process */
+		xw = WeightExpanded(w);
+		w = xw;
+		fz_expanded_sent++;
+	}
+	fun = message_has_fun(w);
+	len = (int)(sizeof(int) + MESSAGE_FIXED + W_BYTES(w) + (fun ? MESSAGE_FUN : 0));
 
 	memcpy(p, &len, sizeof(int));
 	p += sizeof(int);
@@ -84,6 +100,7 @@ MessagePack(char *out, struct messaggio *m) {
 	p += W_BYTES(w);
 	if (fun)
 		memcpy(p, &m->funWhich, MESSAGE_FUN);
+	free(xw);
 	MessageFreeWeight(m);
 	message_records++;
 	message_record_bytes += len;
@@ -108,6 +125,7 @@ MessageUnpack(struct messaggio *m, const char *in) {
 	} else
 		m->wlong = message_alloc(&h, p);
 	p += W_BYTES(&h);
+	WeightRefuse(m->wlong != NULL ? m->wlong : &m->weight.h); /* the runs fused again (PELCR_SAFE, h/fused.h) */
 	if (p - in < len)
 		memcpy(&m->funWhich, p, MESSAGE_FUN);
 	else

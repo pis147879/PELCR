@@ -1,6 +1,6 @@
 # Memoria di progetto: PELCR
 
-_Ultimo aggiornamento: 2026-12-27_
+_Ultimo aggiornamento: 2027-01-01_
 
 ## Stato al 2026-12-14 (leggere per primo)
 
@@ -12,6 +12,8 @@ I resoconti completi sono nei documenti del progetto claude.ai "PELCR": `claude/
 
 ### Branch (locale = origin, salvo dove detto)
 
+- `safe-fresh` (2026-12-31, da `addrev-frontend` 0548608): safe con generatori fresh e trasporto pigro
+  (sezione "Ramo `safe-fresh`" più sotto, `agents/safe-fresh.md`).
 - `addrev-frontend` 9141443 (2026-12-20, poi il commit del visore): branch di lavoro (frontend/backend, ADDREV,
   1e7b1ef, sink del grafo freddo, addrev-order, place, orientamento dei nodi nuovi con `PELCR_MIRROR=3` di default). Il branch locale non aveva l'upstream: impostato con `git push -u origin addrev-frontend` (2026-12-19).
 - `frontend-backend` 8ed1dbb (senza ADDREV); `non-deterministico` 1812961 (-O2, funzioni predefinite, hash della
@@ -871,6 +873,77 @@ Dove stanno le cose:
     vuoti). La variante che può contare è quella in cui un incrocio non crea un nodo: un trasporto pigro, la parola
     alta passa accumulando la traslazione D e viene composta solo quando qualcuno la legge. Né far incontrare prima
     le gemelle né condividere la rappresentazione cambiano molto.
+
+### Ramo `safe-fresh` (dal 2026-12-31)
+
+- Creato da Marco il 2026-12-31 da `addrev-frontend` a 0548608 (dopo 0025-0027), su `origin/safe-fresh`. Piano
+  approvato il 2027-01-01 (ROADMAP, "Safe con generatori fresh"): safe con generatori fresh, poi trasporto pigro.
+  Il 2026-12-31 Marco aveva detto che prima dei safe conviene abbassare il costo della comunicazione, perché i safe
+  riducono comunque il parallelismo potenziale; il piano del 2027-01-01 mette il canale fra rank fra le
+  ottimizzazioni strutturali del backend, dopo le due linee.
+- Definizione formale in `agents/safe-fresh.md`: riassunto di una corsa (D, span, B, T; Safe-PELCR), corsa safe se
+  T = B, regole esatte R1 (sopra, un passo), R2 (sotto, la regola classica sul bang), R3 (copie della stessa voce,
+  un passo), R4 (scioglimento della prima lettera), Teorema 1 (esattezza), Corollario 1 (stessa esecuzione con il
+  limite di ADDREV contato sulle lettere espanse), R4′ (chiuso per sempre) e annichilazioni miste.
+- Implementazione (`PELCR_SAFE=1`, spento per default; 2027-01-01): porting di `fusion.patch` v4 di Safe-PELCR.
+  - Lettera fusa di tipo 0 (i tipi 1-7 sono occupati, `L_RUN` è il 7; il tipo 0 non era usato): voce + 1 nel
+    payload, livello della prima lettera nel campo dell'indice. Il bit nel payload deciso il 2026-12-28 non serve:
+    `L_RUN` e i suoi test non cambiano. Una catena interrompe una corsa (la sua testa non si fonde).
+  - `fused.c`, `h/fused.h`: tabella (hash a indirizzamento aperto, voci immutabili uguali a meno di traslazione),
+    `FuseWord` (corse massimali di almeno due w semplici), espansione, rifusione, statistiche.
+  - `symbolic.c`: `product_core` prende i flag `PF_SPEC` (blocchi di `PELCR_SPEC`) e `PF_PLAIN` (parole senza
+    lettere esterne né choice: solo lì R1 e R3); `fused_step`, `fused_block`, `fz_peel`; token della lettera fusa in
+    `to_tokens` e `from_tokens`; `erase_word` la espande; `WeightConcat` espande, fa `canon_word`, rifonde (un buffer
+    di qualunque lunghezza, `canon_word_room`); `PELCR_SAFE_CHECK=1` in `product`: ogni prodotto con lettere fuse
+    rifatto sulle parole espanse (salta quelli oltre MAXLETTERS lettere); annichilazione mista = scioglimento di una
+    corsa safe contro una lettera con il nome della sua prima lettera, contata se il prodotto riesce.
+  - `message.c`: un peso fuso parte espanso (`MessagePackBound` per `channel.c`) e si rifonde all'arrivo (non nel
+    frontend). `rev.c`: la lunghezza per il limite è quella del peso espanso, con le catene che un prodotto farebbe;
+    con `PELCR_SAFE=1` il limite può superare MAXLETTERS/2. `weight.c`: stampe e read-back espandono.
+    `combustion.c`: tre righe di statistiche (`fused runs`, `fused letters in products`, `fused weights between
+    processes`).
+  - `make test-safe` (`tests/safe_differential.c`, che include `symbolic.c`): parole a token casuali con catene e
+    corse fuse a confini casuali, contro il prodotto delle stesse parole senza fusione, con tre impostazioni dei flag.
+    `scripts/prova-safe.sh`: tre varianti (rev0, rev, safe con il controllo) e i due controlli (stessa forma normale,
+    stessa esecuzione di rev e safe); `COMMON`, `VARIANTS`, `COMPARE`, `FIRES_<termine>`.
+- Risultati nel cloud (2027-01-01, 1 rank, hold, limite 8 salvo dove detto):
+  - `make test-safe`: 300.000 coppie fino a 20 token, 100.000 fino a 60 e 100.000 fino a 40, semi diversi: 0
+    differenze. Due mutazioni (incremento di R1 sbagliato di 1, `!span` mancante in R3 per span 1) trovate entro le
+    prime 40 coppie.
+  - `prova-safe.sh`, stessa forma normale nelle tre varianti e stessa esecuzione di rev e safe su tutti i termini:
+
+    | termine | rev0 composizioni | rev composizioni | passi rev | passi safe | corse, voci (safe) | miste |
+    |---|---:|---:|---:|---:|---|---:|
+    | dd2 I I | 3.790 | 900 | 4.288 | 2.142 | 80, 31 (9) | 2 |
+    | 2 2 2 I I | 518 | 430 | 977 | 839 | 38, 13 (6) | 0 |
+    | 2 2 2 2 I I | 840.297 | 64.380 | 724.394 | 206.122 | 437, 32 (8) | 4 |
+    | dd3 I I, 200.000 fires | 200.321 | 200.378 | 784.690 | 599.181 | 413, 70 (9) | 12 |
+
+    dd2 I I: 396 prodotti controllati, tutti uguali. dd3 I I: memoria di picco da 54 a 42 MB, tempo uguale (0,22 s).
+  - Limite 32 (`COMMON=PELCR_REV_CAP=32`): dd2 I I 836 composizioni, dd3 I I stessa esecuzione dell'originale con
+    memoria da 82 a 42 MB e passi da 853.979 a 598.957; 2 2 2 2 I I senza fusione si ferma (peso oltre 64 lettere in
+    `WeightConcat`), con la fusione 13.748 composizioni e la stessa forma normale.
+  - Limiti più alti (solo con la fusione; forme normali uguali a rev0): 2 2 2 2 I I 6.092 (128), 2.372 (512), 2.092
+    (1023), 1.756 (4096; Safe-PELCR 1.757), BOHM 260; dd2 I I 804 da 128 in su; 2 2 2 I I 430 sempre. Le
+    annichilazioni miste restano (2 2 2 2 I I 4-6): R4′ cambierebbe queste esecuzioni.
+  - Come in Safe-PELCR, a parità di limite le composizioni non cambiano: calano i passi del prodotto e la memoria.
+    Le composizioni calano solo alzando il limite, che la fusione rende possibile.
+  - dd4 (finisce): stessa esecuzione (52.987 composizioni, 72 famiglie, 11.537 nodi finali), passi da 100.099 a
+    95.719, 7.042 prodotti controllati, 12 annichilazioni miste. A 2 e 4 rank (locale) 72 famiglie: 1.016 e 819 pesi
+    fusi partiti espansi e rifusi all'arrivo a 2 rank.
+  - Annichilazioni miste (copia con un log, non nel repo): tutte di un tipo. Una corsa safe di due lettere, un fan e
+    un suo ramo un livello o due sopra (dd2 I I: w(4,2) !1 w(2,0) e w(4,2) !1 w(3,1); 2 2 2 2 I I: w(2,2) !1 w(0,0),
+    w(2,2) !1 w(1,1); dd3 I I: w(5,3) !2 w(k,·)), contro una corsa che comincia con le stesse lettere e continua
+    (w(4,2) !1 w(2,0) !1 w(4,2)): la copia che ADDREV ha allungato, rifusa da `WeightConcat` in una voce nuova. Il
+    prodotto classico annichila il prefisso e riesce. Per R4′ servono i nomi conservati nelle concatenazioni (ROADMAP).
+  - Primo giro di `test_classes.sh` con `PELCR_SAFE=1 PELCR_SAFE_CHECK=1`: 3 FAIL su dd4 con ADDREV ("weight too long
+    in product"). Non veniva dalla fusione ma dal controllo: il confronto dei risultati scriveva per intero anche le
+    catene `L_RUN` (dd4 arriva a 1.020 lettere espanse). Corretto: il confronto scorre le lettere espanse una alla
+    volta, senza buffer.
+  - Secondo giro (stesse variabili, NP 1 2 4, stress a 4 e 8, `MPIRUNFLAGS=--oversubscribe`, `/tmp/tc-safe2`): 45 test,
+    0 FAIL. Senza `PELCR_SAFE`, `scripts/prova-spec.sh`: 50 coppie uguali e gli stessi passi del 2026-12-28 (dd2 I I
+    4.057 → 2.497, 2 2 2 2 I I 683.211 → 294.983, dd4 499.513 → 450.965): nessun cambiamento per chi non lo accende.
+    `PELCR_SPEC=1` da solo su 2 2 2 2 I I con hold fa 331.444 passi, `PELCR_SAFE=1` 206.122.
 
 ## Repository
 
