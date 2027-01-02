@@ -127,3 +127,52 @@ Se la misura 2 dà un risparmio grande rispetto alla 4, si implementa `PELCR_LAZ
 - statistiche: parcheggiati, rilasciati, mai rilasciati.
 
 Verifiche: forma normale e `Result` uguali su tutti gli esempi, prima a un rank.
+
+## 6. Risultati delle misure (2027-01-02)
+
+Strumentazione, script e tabelle complete sono in `OUTPUT/trasporto-pigro/` sul Mac. Il registro degli eventi
+(`PELCR_LAZYLOG`, un rank) non cambia l'esecuzione, e L si calcola sul registro come minimo punto fisso
+(`README.md` in quella cartella). Tutte le corse sono a un rank, con i default (ADDREV e hold accesi).
+
+**Sulle esecuzioni complete ogni residuo parcheggiato viene rilasciato**, con tutte e due le metà: dd2 I I
+(350 trasporti caldi), dd3 (947), dd2succ (141) e dd4 (11.110). Il trasporto pigro non toglie nessuna
+composizione: cambia solo l'ordine. Il rilascio arriva in mediana da 28 a 472 composizioni dopo, parcheggiando
+la metà alta, e intanto si perdono ADDREV per i lati aperti: 45 su 87 su dd2 I I, 100 su 269 su dd3, 734 su 2.793
+su dd4. Parcheggiando la metà bassa se ne perdono meno (21, 24 e 168). Il calcolo non dice quanto lavoro in più
+costerebbero quelle ADDREV mancate: su dd4 ADDREV porta il lavoro da 3.856.550 a 52.987 composizioni.
+
+**Su dd3 I I, dentro finestre di E:**
+
+| finestra di E | trasporti caldi | composizioni di L, metà alta | tolto | composizioni di L, metà bassa | tolto |
+|---:|---:|---:|---:|---:|---:|
+| 50.385 | 94,5 % | 3.564 | 92,9 % | 15.609 | 69,0 % |
+| 200.378 | 98,1 % | 10.645 | 94,7 % | 67.027 | 66,5 % |
+| 600.314 | 99,1 % | 18.721 | 96,9 % | 204.324 | 66,0 % |
+| 1.000.252 | 99,2 % | 22.439 | 97,8 % | 341.344 | 65,9 % |
+
+- **Misura 1.** In E il 99,3 % dei nodi nati da un trasporto riceve un arrivo dal lato di $u$, quasi sempre uno
+  solo, in mediana 427 composizioni dopo. In L, parcheggiando la metà alta, si rilasciano 10.940 residui sui
+  20.221 che nascono, e dopo 600.000 composizioni di E non se ne rilascia più nessuno.
+- **Misura 2.** Il lavoro tolto va dal 93 al 98 % della finestra. Il numero delle composizioni di L cresce molto
+  più piano di quello di E: da 600.000 a 1.000.000 aggiunge 3.718 composizioni, tutte trasporti il cui residuo
+  resta parcheggiato.
+- **Perché.** Fra i residui parcheggiati nati prima di 10.000 composizioni, 104 non ricevono mai un arrivo dal
+  lato di $u$ in 600.000 composizioni di E (71 nati nelle prime 2.500, la fase β). Attraverso catene profonde
+  (oltre 60 livelli) bloccano quasi tutto il resto. Nel grafo dei bloccanti non ci sono cicli (finestra di
+  50.000). È coerente con la misura del 2026-12-30: il 94 % delle copie discende da 10 parole della fase β.
+- **Misura 3.** ADDREV evitate nei sottoalberi tolti: 80 su 547. ADDREV perse per i lati aperti: 284 delle 467
+  che esistono in L.
+- **Misura 4.** I nodi con un residuo parcheggiato sono i mai rilasciati: 9.281 a 1 M composizioni, circa 4 MB,
+  contro 655.199 nodi vivi in E allo stesso momento. L non crea 972.771 nodi.
+
+**Cautele.**
+- Una finestra gonfia il lavoro tolto: dd4 fermata a 20.000 composizioni (il 38 % della corsa) ne toglie il
+  24,7 %, mentre la corsa completa ne toglie 0.
+- Su dd3 I I la domanda decisiva è se le radici della fase β vengano mai rilasciate. Se sì, L fa prima o poi lo
+  stesso lavoro di E, in un altro ordine. Se no, conta la Proposizione 4: L dà la forma normale con pochissimo
+  lavoro. Lo dice solo un'esecuzione completa di L.
+- Le ADDREV perse possono aumentare il lavoro di L in modo che il calcolo non vede.
+
+**Conseguenza per l'implementazione.** Sui termini che terminano non c'è guadagno da aspettarsi, solo un costo in
+ADDREV. La verifica di dd3 I I richiede `PELCR_LAZY=1` a un rank, con l'EOT parcheggiato insieme al residuo (il
+lato resta aperto fino al rilascio): si lascia girare L fino alla fine e si legge la forma normale.

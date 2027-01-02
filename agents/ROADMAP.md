@@ -224,13 +224,17 @@ Le voci sulla fusione qui sopra passano a questo filone.
       $m$, e nessuno lo attraversa). Obblighi aperti: EOT e hold (il lato che aspetta il residuo parcheggiato resta
       aperto, meno ADDREV), nodi freddi, ADDREV e l'ottimizzazione dell'uno come arrivi, memoria, il controllo delle
       famiglie in `test_classes.sh`.
-- [ ] Trasporto pigro, misure prima dell'implementazione, senza cambiare la semantica (piano di Marco del
-      2027-01-02 15:23; copia strumentata, un rank, dd3 I I con finestra): (1) arrivi effettivi dal lato di $u$ per
-      ogni nodo nato da un trasporto; (2) lavoro nei sottoalberi mai rilasciati; (3) ADDREV evitabili (nei
-      sottoalberi tolti) e perse per i lati aperti; (4) memoria dei nodi parcheggiati. Anche parcheggiando l'altra
-      metà.
-- [ ] Poi la decisione: se il lavoro eliminabile è significativo, `PELCR_LAZY=1`, prima solo locale, senza MPI;
-      verifiche sulla forma normale e sul `Result`, non sul numero di famiglie (Proposizione 4: possono calare).
+- [x] Trasporto pigro, misure prima dell'implementazione, senza cambiare la semantica (piano di Marco del
+      2027-01-02 15:23; `OUTPUT/trasporto-pigro/`, sezione 6 di `agents/trasporto-pigro.md`, MEMORY). Sulle
+      esecuzioni complete (dd2 I I, dd3, dd2succ, dd4) ogni residuo parcheggiato viene rilasciato: nessun lavoro
+      tolto, solo ritardi e ADDREV perse per i lati aperti (dd4: 734 su 2.793 con la metà alta, 168 con la bassa).
+      Su dd3 I I, a finestre da 50.000 a 1 M composizioni, L fa dal 2 al 7 % del lavoro di E con la metà alta (22.439
+      composizioni contro 1.000.252) e il 34 % con la bassa; lo bloccano 104 residui della fase β che in E non
+      ricevono mai un arrivo dal lato di $u$; 9.281 nodi parcheggiati (4 MB).
+- [ ] Decisione di Marco su `PELCR_LAZY=1` (un rank, senza MPI, metà alta, EOT parcheggiato con il residuo): sui
+      termini che terminano nessun guadagno e un costo in ADDREV; su dd3 I I è l'unico modo di sapere se L finisce
+      con la forma normale giusta (Proposizione 4) o rilascia prima o poi tutto. Verifiche sulla forma normale e sul
+      `Result`, non sul numero di famiglie.
 - [ ] Dopo: la comunicazione (meno copie e allocazioni, dizionario condiviso delle parole, forse memoria condivisa
       fra rank); solo allora il trasporto pigro a più rank.
 

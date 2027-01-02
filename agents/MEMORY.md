@@ -1069,6 +1069,22 @@ Dove stanno le cose:
     memoria dei nodi parcheggiati; (3) se il lavoro eliminabile è significativo `PELCR_LAZY=1`, solo locale,
     verificato su forma normale e `Result` e non sulle famiglie; (4) poi la comunicazione (copie, allocazioni,
     dizionario condiviso, forse memoria condivisa), e solo dopo il trasporto pigro a più rank.
+  - Misure del trasporto pigro (cloud, 2027-01-02, punto 2 del piano). Strumentazione `PELCR_LAZYLOG` in una copia
+    (`OUTPUT/trasporto-pigro/lazy-instrumentation.diff`, un rank: numero a ogni nodo e a ogni messaggio, registro
+    binario di nodi, messaggi, arrivi, composizioni, EOT, ADDREV, nodi liberati); stessa esecuzione (dd3 I I a
+    200.000 fires: 200.378 composizioni, 653 ADDREV, 2.647 uni con e senza). L calcolato sul registro
+    (`lazy_measure.py`, minimo punto fisso; `README.md` e `risultati.txt` nella stessa cartella). Esecuzioni
+    complete: dd2 I I, dd3, dd2succ, dd4 rilasciano tutti i residui parcheggiati, con entrambe le metà; lavoro
+    tolto 0; ADDREV perse per i lati aperti con la metà alta 45/87, 100/269, 6/26, 734/2.793 (bassa 21, 24, 2, 168).
+    dd3 I I: 94,5-99,2 % delle composizioni sono trasporti caldi; in E il 99,3 % dei nodi nati da un trasporto riceve
+    un arrivo dal lato di $u$ (mediana 427 composizioni dopo); in L con la metà alta 3.564 / 10.645 / 18.721 /
+    22.439 composizioni alle finestre 50.385 / 200.378 / 600.314 / 1.000.252 (tolto 92,9 / 94,7 / 96,9 / 97,8 %),
+    rilasciati 10.940 e fermi dopo 600.000; con la metà bassa tolto circa il 66 %. Radici: 104 residui nati prima
+    di 10.000 composizioni (71 nelle prime 2.500) senza arrivo dal lato di $u$ in 600.000 composizioni; catene di
+    bloccanti profonde, nessun ciclo (finestra 50.000; `lazy_blockers.py` a 200.000 esaurisce la memoria). ADDREV
+    evitate 80 su 547, perse per i lati aperti 284 delle 467 che esistono in L. Nodi parcheggiati mai rilasciati
+    9.281 (4 MB) contro 655.199 nodi vivi in E. Cautela: dd4 fermata a 20.000 (38 % della corsa) toglie il 24,7 %,
+    la completa 0: una finestra gonfia il lavoro tolto.
 
 ## Repository
 
