@@ -1050,7 +1050,25 @@ Dove stanno le cose:
     27-35 s a 64). I rank sono fermi circa l'85 % del tempo utile: il limite è la catena critica, come nella sezione
     "Limite della catena critica" del 2026-12-30. La somma dei tempi occupati cresce da 251 s a circa 1.000 s (16
     rank), 1.380 s (64) e 1.650 s (127).
-  - Resta la batteria su godel: `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh`.
+  - Batteria su godel (Marco, 2027-01-02, `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh`,
+    `OUTPUT/test-classes/godel-safe` su godel): 45 test, 1 FAIL, A/stress dd2succ con i risultati "256 (2)". Un solo
+    run su 120 (REV 0, NP 8, r6): stato `ok`, 18 famiglie, 6.605 composizioni come gli altri (6.604..6.605 a REV 0,
+    3.922 a REV 1); nel suo log la riga 13594 è `Result: (2) ...ending`, con uno spazio solo, e le righe seguenti sono
+    del rank 2. Il rank 0 stampava `Result:  `, il valore e il ritorno a capo con tre chiamate, senza svuotare stdout
+    dopo le statistiche: il buffer si è riempito fra i due spazi, mpirun ha inoltrato i due pezzi separati e un pezzo
+    del rank 2 è finito in mezzo. È il difetto del 2026-12-30 (allora il pezzo stava prima di `Result:`) e quello
+    degli stress da 16 a 128 rank del 2026-12-21. Nel cloud lo stesso stress con `PELCR_SAFE=1` dà 120 su 120.
+  - Correzione (patch 0034, consenso di Marco 2027-01-02 15:20): in `main.c` si svuota stdout, la riga `Result:` si
+    scrive in un buffer (`open_memstream`, con la stampa di prima se non riesce) e parte con una sola `fwrite` seguita
+    da `fflush`. Resta possibile, in principio, lo stesso taglio su altre righe stampate dai rank. Verifica nel
+    cloud: `PELCR_SAFE=1 CLASSES=A NPS="1 2 4" STRESS_NPS="4 8" scripts/test_classes.sh` 41 test, 0 FAIL, stress
+    120 su 120; i risultati delle costanti sono quelli di `godel-defaults`.
+  - Piano di Marco (2027-01-02 15:23): (1) `addrev-frontend` con `PELCR_SAFE=1` spento per default come riferimento,
+    `test-safe` e `test_classes` come regressione; (2) misurare il trasporto pigro su dd3 I I a un rank senza
+    cambiare la semantica: arrivi effettivi dal lato $u$, lavoro nei sottoalberi mai rilasciati, ADDREV evitabili,
+    memoria dei nodi parcheggiati; (3) se il lavoro eliminabile è significativo `PELCR_LAZY=1`, solo locale,
+    verificato su forma normale e `Result` e non sulle famiglie; (4) poi la comunicazione (copie, allocazioni,
+    dizionario condiviso, forse memoria condivisa), e solo dopo il trasporto pigro a più rank.
 
 ## Repository
 

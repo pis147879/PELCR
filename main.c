@@ -332,9 +332,28 @@ main(int argc, char **argv) {
 
 				if INITIALIZER
 					if (newval) {
-						printf("Result:  ");
-						pelcr_value_print(stdout, &k_value[kindex]);
-						printf("\n");
+						/* The whole line in one write.  With several ranks mpirun forwards the output of each
+						   rank in pieces, cut where the stdio buffer is full: a piece of another rank fell
+						   inside this line on godel ("Result: (2) ...ending", 2027-01-02), and
+						   scripts/test_classes.sh reads the word after "Result:". */
+						char *line = NULL;
+						size_t len = 0;
+						FILE *mem = open_memstream(&line, &len);
+
+						fflush(stdout);
+						if (mem != NULL) {
+							fputs("Result:  ", mem);
+							pelcr_value_print(mem, &k_value[kindex]);
+							fputc('\n', mem);
+							fclose(mem);
+							fwrite(line, 1, len, stdout);
+							free(line);
+						} else {
+							printf("Result:  ");
+							pelcr_value_print(stdout, &k_value[kindex]);
+							printf("\n");
+						}
+						fflush(stdout);
 					}
 				MostraTabelle();
 				fflush(stdout);

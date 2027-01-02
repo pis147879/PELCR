@@ -177,10 +177,15 @@ Le voci sulla fusione qui sopra passano a questo filone.
       `ok` con le famiglie giuste. Neutro: tempo utile fra −3,5 % e +4,0 %, tutto dentro la dispersione tranne dd5 a 16
       rank (−3,5 % su mezzo secondo); a 1 rank stesse composizioni. Su dd-n non c'è quasi niente da fondere (cloud,
       dd5: pesi di al più 4 lettere, passi del prodotto −1,5 %).
-- [ ] Su godel `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh`. Poi la decisione di Marco sul
-      passaggio in `addrev-frontend`. Proposta: passarlo spento per default. Acceso non costa nulla su dd-n, e il
-      guadagno viene sui pesi lunghi (2 2 2 2 I I, limiti alti), dove a più rank serve prima il dizionario per coppia
-      di rank.
+- [x] Su godel `PELCR_SAFE=1 CLASSES="A B C" NPS="1 2 4 8 16" scripts/test_classes.sh` (2027-01-02,
+      `OUTPUT/test-classes/godel-safe` su godel, MEMORY): 45 test, 1 FAIL, non dei safe. In A/stress dd2succ un run su
+      120 (REV 0, NP 8, r6: `ok`, 18 famiglie, 6.605 composizioni) ha la riga `Result: (2) ...ending`: l'output del
+      rank 0 spezzato fra i due spazi di `Result:  ` e una riga del rank 2 in mezzo. Corretto in `main.c` (patch 0034):
+      la riga si stampa con una sola scrittura dopo aver svuotato stdout.
+- [ ] Passaggio in `addrev-frontend` con `PELCR_SAFE=1` spento per default (deciso da Marco, 2027-01-02 15:23: è il
+      riferimento; merge dal Mac). Regressione: `make test-safe` e `scripts/test_classes.sh`. Acceso non costa nulla
+      su dd-n, e il guadagno viene sui pesi lunghi (2 2 2 2 I I, limiti alti), dove a più rank serve prima il
+      dizionario per coppia di rank.
 - [ ] Profondità della catena critica con i limiti alti (copia strumentata di `depth-lineage-instrumentation.diff`):
       a parità di limite non cambia, perché l'esecuzione è la stessa.
 - [ ] Più rank con limiti alti: oggi un peso fuso parte espanso e oltre MAXLETTERS lettere il programma si ferma;
@@ -219,10 +224,15 @@ Le voci sulla fusione qui sopra passano a questo filone.
       $m$, e nessuno lo attraversa). Obblighi aperti: EOT e hold (il lato che aspetta il residuo parcheggiato resta
       aperto, meno ADDREV), nodi freddi, ADDREV e l'ottimizzazione dell'uno come arrivi, memoria, il controllo delle
       famiglie in `test_classes.sh`.
-- [ ] Trasporto pigro, misure prima dell'implementazione (copia strumentata, un rank, dd3 I I con finestra): primo
-      arrivo dal lato di $u$ per ogni nodo nato da un trasporto; composizioni nel sottoalbero dei residui mai
-      rilasciati (il lavoro tolto); le stesse parcheggiando l'altra metà; ADDREV perse per i lati aperti. Poi
-      `PELCR_LAZY=1` a un rank.
+- [ ] Trasporto pigro, misure prima dell'implementazione, senza cambiare la semantica (piano di Marco del
+      2027-01-02 15:23; copia strumentata, un rank, dd3 I I con finestra): (1) arrivi effettivi dal lato di $u$ per
+      ogni nodo nato da un trasporto; (2) lavoro nei sottoalberi mai rilasciati; (3) ADDREV evitabili (nei
+      sottoalberi tolti) e perse per i lati aperti; (4) memoria dei nodi parcheggiati. Anche parcheggiando l'altra
+      metà.
+- [ ] Poi la decisione: se il lavoro eliminabile è significativo, `PELCR_LAZY=1`, prima solo locale, senza MPI;
+      verifiche sulla forma normale e sul `Result`, non sul numero di famiglie (Proposizione 4: possono calare).
+- [ ] Dopo: la comunicazione (meno copie e allocazioni, dizionario condiviso delle parole, forse memoria condivisa
+      fra rank); solo allora il trasporto pigro a più rank.
 
 ### Termini di ELL e LLL (dal 2026-12-30)
 
@@ -457,7 +467,10 @@ Marco: una catena di archi unari diventa un solo arco. Per ora niente safe opera
       JSON) e dd6front (C-front su dd6). Nel lavoro dell'altro agente, in B le colonne ADDREV e one-opt del
       summary restano 0: `stats` legge `$n.out`, mentre i contatori sono in `$n.log`
 - [ ] A/stress dd2succ fallisce da 16 a 128 rank anche senza catene (prova-catene, 2026-12-21): righe Result
-      spezzate o diverse da 256; capire se è solo l'output interfogliato dei rank o un risultato sbagliato
+      spezzate o diverse da 256; capire se è solo l'output interfogliato dei rank o un risultato sbagliato. Causa
+      trovata il 2027-01-02 (godel, `godel-safe`): il rank 0 stampava la riga in tre pezzi e mpirun inoltra l'output
+      di ogni rank a pezzi, tagliati dove il buffer di stdio è pieno. Dalla patch 0034 la riga parte con una sola
+      scrittura; da rifare lo stress da 16 a 128 rank su iulia
       Giro completo su iulia (2026-12-21 13:58–15:34, `scripts/prova-catene.sh` su 78acac5 + patch, MPIRUNFLAGS
       `--use-hwthread-cpus --map-by hwthread --bind-to hwthread`, segment 512 MB, free_list_max 65536; esito
       incollato da Marco, `OUTPUT/prova-catene/iulia-20261221-135820` su iulia): dd5 "2 tests, 0 FAIL", dd6 "1 tests,
@@ -890,7 +903,8 @@ Stato: avviato il 2026-10-29; immagini pronte, manca la scelta.
 - Terzo termine di `longid` (`rec` con `if`) a più rank: si blocca.
 - `kdd` con `-fires` va in segfault a -O0 (non a -O2); su un processo kdd non termina (garbage dell'argomento
   divergente cancellato).
-- La riga `Result:` a più rank è inaffidabile; con funzioni esterne stampa l'ultima costante creata, anche a un
+- La riga `Result:` a più rank era inaffidabile: un pezzo di riga di un altro rank poteva finirci dentro (corretto
+  nella patch 0034, una sola scrittura). Con funzioni esterne stampa ancora l'ultima costante creata, anche a un
   rank: d3triple_f dà 28 con PELCR_REV=0 e 1027 con PELCR_REV=1 (la tripla è (28, 527, 1027)).
 - ADDREV a più rank: raramente un peso supera MAXLETTERS (64) in `WeightConcat` ("weight too long"): il cap vale
   solo per B e i pesi BA crescono. Visto su 2dd3, difficult e una volta su dd4 a 2 rank attraverso il backend
