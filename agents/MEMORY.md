@@ -1141,7 +1141,25 @@ Dove stanno le cose:
     famiglie; con `PELCR_RECV_POST=16` dd4 a 4 rank 72 famiglie, fine pulita anche attraverso un backend;
     `test_classes.sh` senza variabili (A, B, C a NP 1 2 4, stress a 4 e 8) 45 test, 0 FAIL. Esempio (cloud, backend
     a 4 rank su 2 core, dd4): giri con azioni 33 µs, senza 14,6 µs; pacchetti 4,35 record, il primo aspetta 12,5 µs
-    in media; lotti di 11,3 azioni.
+    in media; lotti di 11,3 azioni. Dopo il commit: `PELCR_RECV_POST=16 PELCR_LOOPSTAT=1` con le stesse classi 45 test,
+    0 FAIL.
+  - iulia con la 0039 (Marco, 2027-01-02 18:24, `OUTPUT/prova-generale-20270102-182426`, HEAD 22b94b8, dd7 a NP 127,
+    `--bind-to core --map-by core`, 3 corse): tempo utile mediano default 103,1 s (96,8-105,0, 700,7 M composizioni),
+    `loop` (`PELCR_LOOPSTAT=1,PELCR_LATENCY=1`) 123,9 s (+20 %: in parte la misura stessa), `post` (in più
+    `PELCR_RECV_POST=16`) 115,9 s (−6,5 % su `loop`); 354 famiglie sempre. Legati ai core il default fa 103 s contro i
+    184,6 della prova generale del 2027-01-01 con la mappatura per thread hardware. Righe `loop` (corsa `loop` r1,
+    per rank): 108 M giri senza azioni da 0,906 µs (97 s, l'85 % del tempo) e 0,98 M giri con azioni da 7,75 µs; tempo:
+    ricezione 38,7 s (`MPI_Improbe`, 0,36 µs a giro), azioni 8,8 s, invii a fine lotto 14,6 s di cui `MPI_Bsend` 0,63
+    (il resto è lo scorrere dei 127 buffer a ogni giro, 0,135 µs), hold 3,8 s, resto 38,6 s (0,36 µs a giro: il
+    sondaggio delle statistiche, gli orologi, il sink), pause 15,3 s. Con `post` la ricezione scende a 18 s (0,127 µs
+    a giro) e il giro vuoto a 0,65 µs. Un'azione in parallelo costa circa 1,9 µs (8,8 s su 4,64 M azioni per rank)
+    contro 0,33 a 1 rank; lotti di 4,75 azioni; 2,4 record per pacchetto (106 M pacchetti partono a fine lotto, 21 M
+    per timeout), il primo record aspetta 4,8 µs. Latenza di un EOTADD da un altro rank (µs): trattenuto 0,1, buffer
+    5,2, viaggio 9,0, coda 4,7 (con `post`: 5,2 / 7,4 / 5,0); i messaggi al rank stesso (285 M, quanti i remoti)
+    aspettano 20,7 µs. Lettura: MPI è circa 1,5 dei circa 18 µs di un salto; il resto sono l'attesa della fine del
+    lotto di chi manda (5), il ricevente occupato nel suo lotto (circa 7) e la coda (4,5), e tutto scala con il costo
+    di un'azione in parallelo (1,9 µs) per il lotto. Il giro vuoto spreca circa 0,6 µs (scorrere i buffer, il
+    sondaggio delle statistiche a ogni giro, due `gettimeofday`), senza cambiare l'ordine.
 
 ## Repository
 

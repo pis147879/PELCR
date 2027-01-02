@@ -744,12 +744,21 @@ fusione), più termini insieme nel backend.
       termine del frontend (righe `loop`), e per rank in una corsa semplice. `PELCR_RECV_POST=k`: i pacchetti
       ricevuti da k ricezioni persistenti preparate in anticipo, controllate nell'ordine in cui sono state
       preparate, invece di `MPI_Improbe` + `MPI_Mrecv` (stesso ordine fra due rank; `make bench-mpi`: 0,94 µs contro
-      0,29 nello stesso socket). Da lanciare su iulia: dd7 a NP 127, default contro `PELCR_LOOPSTAT=1,PELCR_LATENCY=1`
-      e con in più `PELCR_RECV_POST=16`.
-- [ ] Mappatura dei rank su iulia: la prova generale del 2027-01-01 (thread hardware, flag di vader) dà dd7 a NP 127
-      in 184,6 s; il 2026-12-30, legati ai core (`--bind-to core --map-by core`), 95,8-99,1 s. Con la mappatura per
-      thread hardware due rank stanno su un core già a NP 127 (`make bench-mpi`: sullo stesso core il sondaggio
-      dell'altro thread porta un messaggio da 0,37 a 1,5-1,8 µs). Da rifare le due mappature nello stesso giro.
+      0,29 nello stesso socket). Risultati su iulia (dd7 a NP 127, legati ai core, MEMORY): il giro vuoto costa
+      0,9 µs (0,65 con `PELCR_RECV_POST`) ed è l'85 % del tempo; un'azione in parallelo 1,9 µs contro 0,33 a 1 rank;
+      un EOTADD aspetta 5,2 µs nel buffer, 9,0 in viaggio, 4,7 in coda (con le ricezioni preparate il viaggio scende a
+      7,4 e il tempo utile del 6,5 %). La misura stessa costa circa il 20 %.
+- [ ] Giro vuoto senza sprechi, senza cambiare l'ordine: a fine lotto scorrere solo i buffer non vuoti (una lista),
+      il sondaggio delle statistiche sui rank non gateway ogni n giri, gli orologi del backend solo nei giri con
+      azioni; poi default contro `PELCR_RECV_POST=16` senza strumentazione, su dd7 a NP 127 legati ai core.
+- [ ] Il costo di un'azione in parallelo (1,9 µs contro 0,33): profilo con `scripts/prova-profilo.sh` legati ai core.
+- [ ] Solo dopo, l'ordine: i messaggi remoti spediti a fine azione invece che a fine lotto (oggi 2,4 record per
+      pacchetto e 5 µs di attesa), gli EOTADD per primi.
+- [x] Mappatura dei rank su iulia: la prova generale del 2027-01-01 (thread hardware, flag di vader) dà dd7 a NP 127
+      in 184,6 s; il 2026-12-30, legati ai core (`--bind-to core --map-by core`), 95,8-99,1 s; il 2027-01-02 legati ai
+      core 103,1 s. Con la mappatura per thread hardware due rank stanno su un core già a NP 127 (`make bench-mpi`:
+      sullo stesso core il sondaggio dell'altro thread porta un messaggio da 0,37 a 1,5-1,8 µs). Fino a 127 rank:
+      legati ai core.
 - [ ] Poi, restando con MPI: invio senza la copia di `MPI_Bsend` (buffer preallocati per destinazione e
       `MPI_Isend` completata dopo), sondaggio più frequente legato alla misura del lavoro (l'invio immediato del
       2026-12-30 faceva il 13 % di lavoro in più per l'ordine degli ADDREV), `BookTable` con chiavi in linea.
