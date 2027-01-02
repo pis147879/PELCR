@@ -1120,6 +1120,17 @@ Dove stanno le cose:
     (Open MPI 4.1.6, 2 core) `MPI_Send` 64 B 0,16 µs, `MPI_Bsend` + `MPI_Improbe`/`MPI_Mrecv` 0,37 µs, 1 KB 0,22 e
     0,43 µs, 16 KB 1,7-1,8 µs; gettone fra 2 rank 0,34 µs per salto (64 B). Da rifare su iulia, stesso socket e fra
     socket, con vader e con UCX.
+  - `make bench-mpi NP=256` di Marco (2027-01-02 17:30, `OUTPUT/bench-mpi-20270102-173053.txt`, rc 0; Open MPI 4.1.4
+    "root@godel", 2 socket × 64 core × 2 thread, flag di `Makefile.iulia`). Mediane in µs, `MPI_Send` / `MPI_Bsend` /
+    `MPI_Isend` (gli ultimi due ricevuti con `MPI_Improbe` + `MPI_Mrecv`): 64 B stesso core 0,37 / 1,82 / 1,53, stesso
+    socket 0,29 / 0,94 / 0,83, altro socket 1,29 / 1,74 / 1,74; 1 KB stesso socket 0,43 / 1,01 / 0,97, altro 2,00 /
+    2,32 / 2,35; 16 KB altro socket 12,2 / 13,3 / 12,8; 64 KB altro socket 56 / 52 / 56. Gettone su 256 rank (64 B)
+    1,62 µs per salto con `MPI_Bsend`, 1,41 con `MPI_Isend`. Letture: (1) MPI fa 1-2 µs dei circa 20 di un salto
+    della catena critica: il resto è il ciclo di PELCR (lotti, code, sondaggio, pesi); (2) ricevere con
+    `MPI_Improbe` + `MPI_Mrecv` costa 0,5-0,6 µs più di `MPI_Recv` nello stesso socket (il messaggio passa per la coda
+    degli inattesi: due copie); sullo stesso core il sondaggio dell'altro thread ruba il core (1,5-1,8 µs); (3) i
+    pacchetti grandi fra socket costano molto (16 KB 12-13 µs, 64 KB 52-56 µs): i pacchetti di PELCR arrivano a
+    40 KB.
 
 ## Repository
 

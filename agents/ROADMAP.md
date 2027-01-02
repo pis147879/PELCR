@@ -725,7 +725,7 @@ fusione), più termini insieme nel backend.
       Marco (2027-01-02): lasciare MPI restringe alle macchine con memoria condivisa e si perde in portabilità:
       MPI resta; le implementazioni sfruttano già la memoria condivisa (Open MPI vader/sm, UCX, MPICH CH4). La
       finestra MPI-3 condivisa solo se, dopo i passi sotto, il costo di una chiamata MPI pesasse ancora.
-- [ ] Il pavimento di MPI sulle macchine di Marco (2027-01-02, "ok facciamo queste misure"): `make bench-mpi NP=...`
+- [x] Il pavimento di MPI sulle macchine di Marco (2027-01-02, "ok facciamo queste misure"): `make bench-mpi NP=...`
       (`tests/mpi_pingpong.c`, patch 0037): ping-pong fra il rank 0 e un rank sullo stesso core, sullo stesso socket e
       sull'altro socket, con `MPI_Send`, `MPI_Bsend` e `MPI_Isend` ricevuti come PELCR (`MPI_Improbe` + `MPI_Mrecv`),
       messaggi da 64 B a 64 KB; poi un gettone intorno a tutti i rank. Su iulia: con i `MPIRUNFLAGS` di
@@ -733,7 +733,10 @@ fusione), più termini insieme nel backend.
       Nel cloud (Open MPI 4.1.6, 2 core): `MPI_Send` 64 B 0,16 µs, `MPI_Bsend` ricevuto come PELCR 0,37 µs, gettone
       0,34 µs per salto: circa 60 volte sotto i 20 µs di un salto della catena critica. Se iulia conferma, il
       tempo è nel ciclo di PELCR (lotti di `FunInteraction`, aggregazione, copia di `MPI_Bsend`, sondaggio) e nel
-      costo di un'azione in parallelo, non in MPI.
+      costo di un'azione in parallelo, non in MPI. Misura di Marco (`OUTPUT/bench-mpi-20270102-173053.txt`, 256 rank,
+      2 socket × 64 core × 2 thread, Open MPI 4.1.4, flag di `Makefile.iulia`), 64 B, mediane: stesso socket
+      `MPI_Send` 0,29 µs, `MPI_Bsend` ricevuto come PELCR 0,94, `MPI_Isend` 0,83; altro socket 1,29 / 1,74 / 1,74;
+      stesso core 0,37 / 1,82 / 1,53; gettone su 256 rank 1,4-1,6 µs per salto. Confermato: MPI fa 1-2 µs su 20.
 - [ ] Poi, restando con MPI: invio senza la copia di `MPI_Bsend` (buffer preallocati per destinazione e
       `MPI_Isend` completata dopo), sondaggio più frequente legato alla misura del lavoro (l'invio immediato del
       2026-12-30 faceva il 13 % di lavoro in più per l'ordine degli ADDREV), `BookTable` con chiavi in linea.
