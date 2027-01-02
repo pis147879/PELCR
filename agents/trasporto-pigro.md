@@ -173,6 +173,83 @@ costerebbero quelle ADDREV mancate: su dd4 ADDREV porta il lavoro da 3.856.550 a
   lavoro. Lo dice solo un'esecuzione completa di L.
 - Le ADDREV perse possono aumentare il lavoro di L in modo che il calcolo non vede.
 
-**Conseguenza per l'implementazione.** Sui termini che terminano non c'è guadagno da aspettarsi, solo un costo in
-ADDREV. La verifica di dd3 I I richiede `PELCR_LAZY=1` a un rank, con l'EOT parcheggiato insieme al residuo (il
-lato resta aperto fino al rilascio): si lascia girare L fino alla fine e si legge la forma normale.
+**Conseguenza per l'implementazione** (ma vedi la correzione nella sezione 7: L vero non si ferma). Sui termini
+che terminano non c'è guadagno da aspettarsi, solo un costo in ADDREV. La verifica di dd3 I I richiede
+`PELCR_LAZY=1` a un rank, con l'EOT parcheggiato insieme al residuo (il lato resta aperto fino al rilascio): si
+lascia girare L fino alla fine e si legge la forma normale.
+
+## 7. Implementazione provata: `PELCR_LAZY` (2027-01-02)
+
+**Non è nei sorgenti.** Marco, dopo le corse qui sotto: "quindi è abbastanza inutile". Il codice è in
+`OUTPUT/trasporto-pigro/lazy-implementation.diff` sul Mac e si applica sopra la patch 0035: `combustion.c`
+(`lazy_*`, `Lazy*`), più gli agganci in `PushMessage` (`distribution.c`) e in `RevArrive` (`rev.c`).
+
+Come funzionava: spento per default, solo a un rank senza frontend (altrove stampava che restava spento).
+- `PELCR_LAZY=1` parcheggiava il residuo alto (Definizione 2).
+- `PELCR_LAZY=2` parcheggiava il residuo basso.
+
+- **Parcheggio.** In un fire caldo, se il prodotto è un trasporto senza lettere esterne, il messaggio del
+  residuo scelto si copia nel nodo nuovo $m$ invece di partire. Se ha preso l'EOT di XI (EOTADD), lo porta con sé.
+- **Rilascio.** Al primo arrivo in $m$ dal lato del residuo mandato: un arco (`EdgeArrival`) o un ADDREV
+  (`RevArrive`).
+- **Scarto.** Se arriva prima l'EOT di quel lato (`EotArrival`), nessun arrivo verrà più: il residuo si scarta.
+  L'EOT che portava parte da solo, e il lato di $m$ da cui sarebbe uscito riceve il suo EOT.
+- **EOT in attesa.** Finché c'è un residuo parcheggiato verso un seminodo, gli EOT verso quel seminodo
+  aspettano in una tabella (`LazyDeferEot`, chiamata da `PushMessage`). Un EOT da solo resta fermo; un arco con
+  il suo EOT parte senza. Gli EOT ripartono, nel loro ordine, quando il conto dei parcheggiati verso quel
+  seminodo torna a zero.
+- **Grafo finale.** Con `PELCR_LAZY` i nodi caldi rimasti non si attaccavano al grafo freddo. Un nodo tenuto
+  aperto da un EOT in attesa può sopravvivere alle sorgenti dei suoi archi già scaricati: nelle corse fermate con
+  `FIRES` la passata fredda leggeva nodi liberati (AddressSanitizer: dd2 I I a 500 fires). È un vincolo per ogni
+  variante futura che rinvii gli EOT.
+- **Statistica.** `PELCR_LAZY=n :` residui parcheggiati (il massimo insieme), rilasciati, scartati, ancora
+  parcheggiati, EOT fatti aspettare (quanti tolti a un arco) e ripartiti.
+
+**Verifiche (cloud, un rank).**
+- Senza la variabile l'esecuzione è la stessa: dd2 I I 900 composizioni, dd4 52.987, dd3 I I a 200.000 fires
+  200.378 composizioni con 653 ADDREV e 2.647 uni.
+- **Forme normali uguali** con `PELCR_LAZY` 0, 1 e 2 su d2, d4, 2I, dd2, ki, k2i e dd2 I I (`make nf`). Su dd3,
+  dd4 e dd2succ le famiglie sono le stesse e il read-back non si fa: i grafi sono troppo grandi, o ci sono
+  costanti.
+- **Termini con funzioni esterne** (10square … dd2succ, a un rank): i valori calcolati sono gli stessi, come
+  insieme delle righe `VALORE CALCOLATO` e `Show` del log, con REV 0 e 1. La riga `Result:` invece cambia su
+  extsucc, dcm2005, BruteTest, matrix e succ. È il difetto noto: stampa l'ultima costante creata, e il trasporto
+  pigro cambia l'ordine. `test_classes.sh` segnala quindi FAIL su quei termini: 35 test, 3 FAIL. matrix passa
+  solo perché dà 10 in entrambe le serie.
+- **Lavoro sui termini completi.** Si rilascia tutto (zero scartati) e il lavoro cresce per le ADDREV perse.
+  Composizioni senza / con `PELCR_LAZY=1` / con `PELCR_LAZY=2`:
+
+| termine | senza | `PELCR_LAZY=1` | `PELCR_LAZY=2` |
+|---|---:|---:|---:|
+| dd2 I I | 900 | 988 | 845 |
+| dd3 | 3.539 | 4.067 | 4.283 |
+| dd2succ | 3.922 | 5.336 | 4.064 |
+| dd4 | 52.987 | 67.663 | 68.860 |
+
+**dd3 I I con `PELCR_LAZY` (esecuzione vera).**
+
+| composizioni | residui parcheggiati | rilasciati | ancora parcheggiati | memoria senza | memoria con |
+|---:|---:|---:|---:|---:|---:|
+| 1.000.000 | 997.730 | 454.116 | 543.614 | 208 MB | 463 MB |
+| 2.000.000 | 1.997.415 | 1.359.568 | 637.847 | 397 MB | 865 MB |
+| 3.000.000 | 2.997.386 | 2.265.022 | 732.364 | 584 MB | 1.115 MB |
+| 4.000.000 | 3.997.363 | 2.678.465 | 1.318.898 | | circa 1,6 GB |
+
+Nessun residuo viene scartato, e L non si ferma. Fa trasporti allo stesso ritmo di E e usa circa il doppio della
+memoria. Senza limite di fires raggiunge 6,2 GB in 31 s. Con `PELCR_LAZY=2` si rilascia quasi tutto (972.593 su
+972.769 a 1 M) e il tempo raddoppia.
+
+**Correzione della sezione 6.** Il calcolo di L sul registro conta solo le composizioni di L che stanno anche nel
+prefisso di E. L invece fa presto lavoro che E fa più tardi, e rilascia in fretta la maggior parte dei residui.
+Il "2–7 % del lavoro di E" era quindi una sottostima del lavoro di L, non una previsione: la corsa vera lo
+smentisce già a 1 M composizioni. Resta vero che sulle esecuzioni complete tutto viene rilasciato, ed è aperta la
+domanda se L su dd3 I I finisca con la forma normale.
+
+**Conclusione.** Come accelerazione la Definizione 2 non serve, per costruzione. La composizione che fa il
+trasporto, il nodo nuovo e il residuo basso si fanno lo stesso: si rinvia solo il messaggio alto, e si risparmia
+solo il lavoro dei residui mai rilasciati. Il rilascio, un arrivo in $m$ dal lato di $u$, arriva quasi sempre e di
+solito da un altro trasporto: non vuol dire che qualcuno legga la parola alta. Per andare più veloci bisogna
+togliere i trasporti stessi: un incrocio che non crea il nodo, con la traslazione pendente attaccata all'arco e
+calcolata solo in un incontro che legge le parole (zero, annichilazione, ottimizzazione dell'uno). È l'analogo
+dello scambio di posto di due operatori in BOHM, oppure la condivisione degli sharing operator. La prossima
+variante va provata presto con una corsa vera: la simulazione sul prefisso di E qui ha ingannato.

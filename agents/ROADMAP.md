@@ -215,7 +215,9 @@ Le voci sulla fusione qui sopra passano a questo filone.
       compone solo quando qualcuno la legge), l'analogo dello scambio di posto di due operatori in BOHM. Le letture
       dicono che il margine è quasi tutto il lavoro di dd3 I I dopo la fase β. Da definire: come rinviare un incrocio
       senza cambiare quali parole si incontrano poi (gli incontri dipendono dai nodi che i trasporti creano), e da
-      dimostrare.
+      dimostrare. Dopo `PELCR_LAZY` (sotto) è la strada che resta: bisogna togliere i trasporti, non i loro messaggi;
+      per esempio una traslazione pendente attaccata all'arco, calcolata solo in un incontro che legge le parole.
+      Da provare presto con una corsa vera, non con una simulazione sul prefisso di E.
 - [ ] Con meno lavoro la catena critica pesa di più: rifare la scala (dd7, dd8) alla fine.
 - [ ] Trasporto pigro (linea 2 del piano del 2027-01-01; Marco: a un rank, senza MPI). Prima definizione in
       `agents/trasporto-pigro.md` (2027-01-01): in un trasporto fra nodi caldi il residuo che porta la parola alta resta
@@ -228,15 +230,17 @@ Le voci sulla fusione qui sopra passano a questo filone.
       2027-01-02 15:23; `OUTPUT/trasporto-pigro/`, sezione 6 di `agents/trasporto-pigro.md`, MEMORY). Sulle
       esecuzioni complete (dd2 I I, dd3, dd2succ, dd4) ogni residuo parcheggiato viene rilasciato: nessun lavoro
       tolto, solo ritardi e ADDREV perse per i lati aperti (dd4: 734 su 2.793 con la metà alta, 168 con la bassa).
-      Su dd3 I I, a finestre da 50.000 a 1 M composizioni, L fa dal 2 al 7 % del lavoro di E con la metà alta (22.439
-      composizioni contro 1.000.252) e il 34 % con la bassa; lo bloccano 104 residui della fase β che in E non
-      ricevono mai un arrivo dal lato di $u$; 9.281 nodi parcheggiati (4 MB).
-- [ ] Decisione di Marco su `PELCR_LAZY=1` (un rank, senza MPI, metà alta, EOT parcheggiato con il residuo): sui
-      termini che terminano nessun guadagno e un costo in ADDREV; su dd3 I I è l'unico modo di sapere se L finisce
-      con la forma normale giusta (Proposizione 4) o rilascia prima o poi tutto. Verifiche sulla forma normale e sul
-      `Result`, non sul numero di famiglie.
+      Su dd3 I I, a finestre da 50.000 a 1 M composizioni, il calcolo sul prefisso di E dava a L dal 2 al 7 % del
+      lavoro con la metà alta; corretto dall'implementazione (sotto): era una sottostima, L vero fa presto lavoro
+      che E fa dopo e non si ferma.
+- [x] `PELCR_LAZY` (Definizione 2) provato e lasciato fuori dai sorgenti (Marco, 2027-01-02 16:42: "quindi è
+      abbastanza inutile"; 16:43 il codice come diff in `OUTPUT/trasporto-pigro/lazy-implementation.diff`, sopra la
+      0035; sezione 7 di `agents/trasporto-pigro.md`, MEMORY). Corretto: forme normali e valori calcolati uguali.
+      Inutile come accelerazione: il trasporto si fa lo stesso (si rinvia solo un messaggio) e il rilascio arriva
+      quasi sempre, di solito da un altro trasporto. Sui termini completi più lavoro (dd4 52.987 → 67.663); su
+      dd3 I I nessuno scartato, memoria circa doppia. Niente prova su godel.
 - [ ] Dopo: la comunicazione (meno copie e allocazioni, dizionario condiviso delle parole, forse memoria condivisa
-      fra rank); solo allora il trasporto pigro a più rank.
+      fra rank).
 
 ### Termini di ELL e LLL (dal 2026-12-30)
 

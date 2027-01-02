@@ -1084,7 +1084,32 @@ Dove stanno le cose:
     bloccanti profonde, nessun ciclo (finestra 50.000; `lazy_blockers.py` a 200.000 esaurisce la memoria). ADDREV
     evitate 80 su 547, perse per i lati aperti 284 delle 467 che esistono in L. Nodi parcheggiati mai rilasciati
     9.281 (4 MB) contro 655.199 nodi vivi in E. Cautela: dd4 fermata a 20.000 (38 % della corsa) toglie il 24,7 %,
-    la completa 0: una finestra gonfia il lavoro tolto.
+    la completa 0: una finestra gonfia il lavoro tolto. **Corretto dall'implementazione**: il calcolo sul prefisso
+    di E sottostima il lavoro di L (L fa presto lavoro che E fa dopo); L vero su dd3 I I non si ferma.
+  - `PELCR_LAZY` (cloud, 2027-01-02; Marco: "per procedere servono prima la patch con l'implementazione", poi il
+    test completo di dd3 I I su godel). Provato e lasciato fuori dai sorgenti: Marco (16:40) "con questo trasporto
+    pigro non dovevamo andare molto più veloce ?", (16:42) "quindi è abbastanza inutile", (16:43) codice come diff
+    (`OUTPUT/trasporto-pigro/lazy-implementation.diff`, si applica sopra la 0035), niente prova su godel. Perché non
+    accelera: la composizione del trasporto, il nodo e il residuo basso si fanno lo stesso, si rinvia solo il
+    messaggio alto; il rilascio (un arrivo dal lato di $u$) arriva quasi sempre, di solito da un altro trasporto;
+    la simulazione sul prefisso di E sottostimava il lavoro di L. La strada che resta è togliere i trasporti stessi
+    (traslazione pendente sull'arco, o condivisione alla BOHM). Il codice provato: `=1` residuo alto, `=2` basso; un rank senza
+    frontend (altrove resta spento con un messaggio). Parcheggio nel nodo nuovo di un trasporto caldo senza lettere
+    esterne; rilascio al primo arrivo dal lato del residuo mandato (arco o ADDREV); scarto all'EOT di quel lato (il
+    suo EOT parte da solo, il lato di $m$ riceve il suo EOT); EOT verso un seminodo con parcheggiati in attesa
+    (EOTADD spezzati). Con `PELCR_LAZY` i nodi caldi rimasti non vanno nel grafo freddo: nelle corse con `FIRES` la
+    passata fredda leggeva nodi liberati (AddressSanitizer, dd2 I I a 500 fires: un nodo tenuto aperto da un EOT in
+    attesa conserva un arco scaricato la cui sorgente è stata liberata). Verifiche: senza variabile stessa
+    esecuzione (dd2 I I 900, dd4 52.987, dd3 I I a 200.000 fires 200.378 / 653 / 2.647); forme normali uguali con 0, 1,
+    2 su d2, d4, 2I, dd2, ki, k2i, dd2 I I; su extsucc, dcm2005, BruteTest, matrix, succ, d4addone le righe `VALORE
+    CALCOLATO` e `Show` sono le stesse come insieme, ma `Result:` (ultima costante creata) cambia: `PELCR_LAZY=1
+    CLASSES="A-const A-stress B" NPS=1 STRESS_NPS=1` 35 test, 3 FAIL (extsucc, dcm2005, BruteTest; matrix dà 10 in
+    entrambe le serie). Composizioni senza / 1 / 2: dd2 I I 900 / 988 / 845, dd3 3.539 / 4.067 / 4.283, dd2succ 3.922 /
+    5.336 / 4.064, dd4 52.987 / 67.663 / 68.860; nessuno scartato. dd3 I I con `=1`: a 1, 2, 3, 4 M composizioni
+    parcheggiati 0,998 / 2,0 / 3,0 / 4,0 M, rilasciati 454.116 / 1.359.568 / 2.265.022 / 2.678.465, ancora
+    parcheggiati 543.614 / 637.847 / 732.364 / 1.318.898, nessuno scartato; memoria 463 MB / 865 MB / 1,1 GB / circa
+    1,6 GB contro 208 / 397 / 584 MB senza; senza limite 6,2 GB in 31 s. Con `=2` a 1 M rilasciati 972.593 su 972.769,
+    tempo 15,5 s contro 8,7.
 
 ## Repository
 
