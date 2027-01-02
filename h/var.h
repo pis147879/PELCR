@@ -130,6 +130,11 @@ PELCR_EXTERN char sendbuffer[150 * MESSAGE_BUFFER];
 PELCR_EXTERN int OutTerminationStatus[MAXNPROCESS][MAXNPROCESS];
 PELCR_EXTERN int InTerminationStatus[MAXNPROCESS][MAXNPROCESS];
 PELCR_EXTERN int outcontrol[MAXNPROCESS]; /* messages in the aggregation buffer of each process */
+/* the processes whose aggregation buffer is not empty, one bit each (PELCR_LEAN, combustion.c) */
+PELCR_EXTERN unsigned long long outdirty[(MAXNPROCESS + 63) / 64];
+#define OUTDIRTY_SET(h) (outdirty[(h) >> 6] |= 1ULL << ((h)&63))
+#define OUTDIRTY_CLEAR(h) (outdirty[(h) >> 6] &= ~(1ULL << ((h)&63)))
+PELCR_EXTERN int lean_on; /* PELCR_LEAN: a lighter empty iteration of the loop */
 PELCR_EXTERN int outbytes[MAXNPROCESS];   /* bytes of their records (h/message.h) */
 PELCR_EXTERN int tickcontrol[MAXNPROCESS];
 PELCR_EXTERN struct messaggio msg;

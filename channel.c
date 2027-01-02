@@ -1054,6 +1054,8 @@ ServeLoop(int port) {
 	   ends; PELCR_SERVE_SLEEP=0 never pauses) */
 	double serve_spin = ((v = getenv("PELCR_SERVE_SPIN")) != NULL) ? ((atof(v) > 0.0) ? 1e-6 * atof(v) : 0.0) : 2e-3;
 	double last_activity = 0.0;
+	int spun = 0;             /* PELCR_LEAN: the window of PELCR_SERVE_SPIN is over (until the next useful step) */
+	unsigned int idle_checks = 0;
 
 	principal_rank = -1; /* the root of a term is in its frontend */
 	if ((rank == CH_GATEWAY) && ((serve_sleep != 20) || (serve_spin != 2e-3)))
@@ -1069,7 +1071,7 @@ ServeLoop(int port) {
 		long long i0 = LOOPNOW(), ir, i1, i2, i3; /* PELCR_LOOPSTAT */
 		if (rank == CH_GATEWAY)
 			serve_poll();
-		else {
+		else if (!lean_on || ((serve_iterations & 63) == 0)) { /* PELCR_LEAN: every 64 iterations (combustion.c) */
 			int flag = 0;
 			MPI_Status st;
 			MPI_Iprobe(CH_GATEWAY, CHANNEL_STATS_TAG, MPI_COMM_WORLD, &flag, &st);
@@ -1083,11 +1085,15 @@ ServeLoop(int port) {
 		}
 		{
 			long before = processed_actions;
-			double t0 = serve_clock(), t1;
+			double t0 = lean_on ? 0.0 : serve_clock(), t1;
 
 			ir = LOOPNOW();
 			FunReceiveMessages();
 			i1 = LOOPNOW();
+			/* PELCR_LEAN: the clock only if this iteration can do something, so the busy time of a rank leaves
+			   out the receive that finds the actions (it is left out of no other figure) */
+			if (lean_on && ((pending_actions > 0) || (local_pending > 0) || (hold_used > 0)))
+				t0 = serve_clock();
 			FunInteraction();
 			if (loopstat_on)
 				LoopStatMark();
@@ -1103,8 +1109,9 @@ ServeLoop(int port) {
 			if (processed_actions != before) { /* a useful step: its end, and its time */
 				serve_work_iterations++;
 				t1 = serve_clock();
-				serve_busy += t1 - t0;
+				serve_busy += t1 - ((t0 > 0.0) ? t0 : t1);
 				serve_last_work = last_activity = t1;
+				spun = 0;
 			}
 			sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
 			if (rank == CH_GATEWAY)
@@ -1112,8 +1119,13 @@ ServeLoop(int port) {
 			if (loopstat_on)
 				LoopStatIteration(processed_actions != before, i0, ir, i1, i2, i3, LoopNow());
 		}
+		/* PELCR_LEAN: the end of the spin window is looked for every 16 empty iterations, not at each one (at most
+		   about 10 us later in a window of 2000), and once it is over the rank pauses until the next useful step */
+		if (lean_on && (serve_spin > 0.0) && !spun && ((++idle_checks & 15) == 0)
+		    && (pending_actions == 0) && (local_pending == 0) && (serve_clock() - last_activity > serve_spin))
+			spun = 1;
 		if ((pending_actions == 0) && (local_pending == 0) && (serve_sleep > 0)
-		    && ((serve_spin <= 0.0) || (serve_clock() - last_activity > serve_spin))) {
+		    && ((serve_spin <= 0.0) || (lean_on ? spun : (serve_clock() - last_activity > serve_spin)))) {
 			long long ip = LOOPNOW();
 			usleep(serve_sleep); /* nothing to do: do not burn the core (PELCR_SERVE_SLEEP, 0 = never) */
 			if (loopstat_on)

@@ -1160,6 +1160,23 @@ Dove stanno le cose:
     lotto di chi manda (5), il ricevente occupato nel suo lotto (circa 7) e la coda (4,5), e tutto scala con il costo
     di un'azione in parallelo (1,9 µs) per il lotto. Il giro vuoto spreca circa 0,6 µs (scorrere i buffer, il
     sondaggio delle statistiche a ogni giro, due `gettimeofday`), senza cambiare l'ordine.
+  - Patch 0041 (Marco, 2027-01-02 "ok": passo 1, il giro vuoto senza sprechi, senza cambiare l'ordine).
+    `PELCR_LEAN=1`, spento per default: (1) a fine `FunInteraction` solo i buffer non vuoti, da una mappa di bit
+    `outdirty` (h/var.h: un bit per rank, acceso in `push_now` quando `outcontrol` passa da 0 a 1, spento ai tre
+    invii: pieno, timeout, fine lotto), letta a parole in ordine crescente di rank: gli stessi invii nello stesso
+    ordine del ciclo su tutti i rank. L'invio a fine lotto è ora `EndOfBatchSend(h)`, lo stesso corpo di prima, per
+    i due cicli. (2) In un backend i rank non gateway cercano la richiesta dei contatori del termine
+    (`CHANNEL_STATS_TAG`) ogni 64 giri invece che a ogni giro (la risposta arriva al più circa 1,3 ms dopo, se il
+    rank è in pausa). (3) `serve_clock` solo nei giri che possono fare qualcosa (dopo la ricezione, se ci sono
+    azioni, messaggi locali o archi trattenuti); la fine della finestra di `PELCR_SERVE_SPIN` cercata ogni 16 giri
+    vuoti (al più circa 10 µs dopo su 2000), poi la pausa a ogni giro vuoto fino al prossimo passo utile. Il tempo
+    occupato di un rank (busy) non conta più la ricezione che trova le azioni; il tempo utile non cambia
+    definizione. Il controllo dei timeout dentro il lotto resta com'è (`tickcontrol` cresce anche per i buffer
+    vuoti e si azzera solo all'invio). La corsa semplice (`ComputeResult`) usa solo (1). Nel cloud: senza variabili
+    dd2 I I 900, dd4 52.987 a 1 rank, dd4 a 4 rank 72 famiglie; con `PELCR_LEAN=1` dd4 a 4 rank 72 famiglie, anche
+    con `PELCR_RECV_POST=16 PELCR_LOOPSTAT=1` e attraverso un backend; `test_classes.sh` (A, B, C a NP 1 2 4, stress
+    a 4 e 8) senza variabili 45 test, 0 FAIL, con `PELCR_LEAN=1 PELCR_RECV_POST=16` 45 test, 0 FAIL. Da misurare su
+    iulia (ROADMAP).
 
 ## Repository
 

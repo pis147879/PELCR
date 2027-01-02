@@ -748,9 +748,13 @@ fusione), più termini insieme nel backend.
       0,9 µs (0,65 con `PELCR_RECV_POST`) ed è l'85 % del tempo; un'azione in parallelo 1,9 µs contro 0,33 a 1 rank;
       un EOTADD aspetta 5,2 µs nel buffer, 9,0 in viaggio, 4,7 in coda (con le ricezioni preparate il viaggio scende a
       7,4 e il tempo utile del 6,5 %). La misura stessa costa circa il 20 %.
-- [ ] Giro vuoto senza sprechi, senza cambiare l'ordine: a fine lotto scorrere solo i buffer non vuoti (una lista),
-      il sondaggio delle statistiche sui rank non gateway ogni n giri, gli orologi del backend solo nei giri con
-      azioni; poi default contro `PELCR_RECV_POST=16` senza strumentazione, su dd7 a NP 127 legati ai core.
+- [ ] Giro vuoto senza sprechi, senza cambiare l'ordine (Marco, 2027-01-02: "ok"; patch 0041, `PELCR_LEAN=1`,
+      spento per default): a fine lotto solo i buffer non vuoti (mappa di bit `outdirty`, letta in ordine crescente
+      di rank: gli stessi invii nello stesso ordine), il sondaggio delle statistiche sui rank non gateway ogni 64
+      giri, gli orologi del backend solo nei giri che possono fare qualcosa e la fine della finestra di spin cercata
+      ogni 16 giri vuoti. Da misurare su iulia senza strumentazione, dd7 a NP 127 legati ai core: default, `lean`,
+      `post` (`PELCR_RECV_POST=16`), `postlean` (tutti e due); se `postlean` vince senza sovrapporsi al default,
+      i due diventano default dopo un test generale (dd5, dd6, dd7 a 1, 16, 64, 127) e `test_classes.sh`.
 - [ ] Il costo di un'azione in parallelo (1,9 µs contro 0,33): profilo con `scripts/prova-profilo.sh` legati ai core.
 - [ ] Solo dopo, l'ordine: i messaggi remoti spediti a fine azione invece che a fine lotto (oggi 2,4 record per
       pacchetto e 5 µs di attesa), gli EOTADD per primi.

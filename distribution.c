@@ -961,8 +961,11 @@ push_now(struct messaggio *m) {
 		lout = buf[dest] + sizeof(int) + outbytes[dest];
 		outbytes[dest] += MessagePack(lout, m);
 		outcontrol[dest]++;
-		if (loopstat_on && outcontrol[dest] == 1) /* PELCR_LOOPSTAT: how long the first record waits */
-			LoopStatFirst(dest);
+		if (outcontrol[dest] == 1) {
+			OUTDIRTY_SET(dest); /* the buffer is not empty (PELCR_LEAN) */
+			if (loopstat_on) /* PELCR_LOOPSTAT: how long the first record waits */
+				LoopStatFirst(dest);
+		}
 
 		/*
 		  packet_action_count = outcontrol[dest];
@@ -1035,6 +1038,7 @@ push_now(struct messaggio *m) {
 		  }
 			*/
 			outcontrol[dest] = 0;
+			OUTDIRTY_CLEAR(dest);
 			outbytes[dest] = 0;
 			tickcontrol[dest] = 0;
 		}

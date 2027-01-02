@@ -158,6 +158,9 @@ static int check_ticks = CHECKTICKS;
    Each iteration reads the clock about six times (about 20 ns each): the loop is measured a little slower. */
 int loopstat_on = 0;
 static long ls[LOOPSTAT_COUNTERS];
+/* PELCR_LEAN=1 (2027-01-02, off by default): a lighter empty iteration, with the same order of the messages: at
+   the end of FunInteraction only the buffers that are not empty are visited (outdirty), and in a backend the ranks
+   other than the gateway look for the request of the counters of a term every 64 iterations (ServeLoop) */
 static long long ls_first[MAXNPROCESS];
 static long long ls_batch_act = 0, ls_batch_flush = 0; /* the calls of FunInteraction since the last mark */
 static long long ls_main_act = 0, ls_main_flush = 0;   /* the first FunInteraction of the iteration */
@@ -1785,6 +1788,43 @@ QueueMean(void) {
 	return queue_samples ? (double)queue_sum / (double)queue_samples : 0.0;
 }
 
+/* the buffer toward h leaves at the end of a batch (FunInteraction) */
+static void
+EndOfBatchSend(int h) {
+	int nc1 = sizeof(int) + outbytes[h];
+	int packet_action_count = outcontrol[h];
+
+	memcpy((char *)buf[h], (char *)&packet_action_count, sizeof(int));
+	/***************** Carlo ***************************************/
+	nTickSend++;
+
+	/* MARCO */
+	cumulate_timeout[h] += maxTick[h];
+	applicative_msgs[h] += outcontrol[h];
+	physical_msgs[h]++;
+	global_physical_msgs++;
+
+	/*********** SendNum 4 : SEND per TIMEOUT ************************/
+	/*FunReceiveMessages() ;*/
+
+	if (latency_on)
+		LatencySent((char *)buf[h], packet_action_count);
+	{
+		double t0 = MPI_Wtime();
+		long long tb = LOOPNOW();
+
+		MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
+		mpi_send_time += MPI_Wtime() - t0;
+		if (loopstat_on)
+			LoopStatPacket(2, h, packet_action_count, LoopNow() - tb);
+	}
+
+	outcontrol[h] = 0;
+	OUTDIRTY_CLEAR(h);
+	outbytes[h] = 0;
+	tickcontrol[h] = 0;
+}
+
 void
 FunInteraction() {
 	int batch_processed_actions = 0;
@@ -2024,6 +2064,7 @@ FunInteraction() {
 					};
 #endif
 					outcontrol[h] = 0;
+					OUTDIRTY_CLEAR(h);
 					outbytes[h] = 0;
 					tickcontrol[h] = 0;
 				}
@@ -2041,43 +2082,30 @@ FunInteraction() {
 #endif
 	lt1 = LOOPNOW();
 
+	/* PELCR_LEAN: only the buffers that are not empty, in the same order (at 127 ranks, scanning all of them took
+	   0.135 us of every empty iteration, 14.6 s per rank on dd7: agents/MEMORY.md, 2027-01-02) */
+	if (lean_on) {
+		int w;
+
+		for (w = 0; w < (size + 63) / 64; w++) {
+			unsigned long long bits = outdirty[w];
+
+			while (bits) {
+				h = w * 64 + __builtin_ctzll(bits);
+				bits &= bits - 1;
+				if (outcontrol[h] == 0)
+					OUTDIRTY_CLEAR(h);
+				else if (agg_flush || pending_actions == 0 || die_stop)
+					EndOfBatchSend(h);
+			}
+		}
+	} else
 	for (h = 0; h < size; h++) {
 		/* tickcontrol[h]++;
 		 if((outcontrol[h]>0) && (tickcontrol[h]>=maxTick[h])) */
 
-		if (outcontrol[h] > 0 && (agg_flush || pending_actions == 0 || die_stop)) {
-			nc1 = sizeof(int) + outbytes[h];
-			packet_action_count = outcontrol[h];
-
-			memcpy((char *)buf[h], (char *)&packet_action_count, sizeof(int));
-			/***************** Carlo ***************************************/
-			nTickSend++;
-
-			/* MARCO */
-			cumulate_timeout[h] += maxTick[h];
-			applicative_msgs[h] += outcontrol[h];
-			physical_msgs[h]++;
-			global_physical_msgs++;
-
-			/*********** SendNum 4 : SEND per TIMEOUT ************************/
-			/*FunReceiveMessages() ;*/
-
-			if (latency_on)
-				LatencySent((char *)buf[h], packet_action_count);
-			{
-				double t0 = MPI_Wtime();
-				long long tb = LOOPNOW();
-
-				MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
-				mpi_send_time += MPI_Wtime() - t0;
-				if (loopstat_on)
-					LoopStatPacket(2, h, packet_action_count, LoopNow() - tb);
-			}
-
-			outcontrol[h] = 0;
-			outbytes[h] = 0;
-			tickcontrol[h] = 0;
-		}
+		if (outcontrol[h] > 0 && (agg_flush || pending_actions == 0 || die_stop))
+			EndOfBatchSend(h);
 	}
 	if (loopstat_on)
 		ls_batch(batch_processed_actions, lt1 - lt0, LoopNow() - lt1);
@@ -2115,6 +2143,9 @@ AggregationSetup(void) {
 		check_ticks = atoi(v);
 	latency_on = ((v = getenv("PELCR_LATENCY")) != NULL) && (atoi(v) != 0);
 	LoopStatSetup();
+	lean_on = ((v = getenv("PELCR_LEAN")) != NULL) && (atoi(v) != 0);
+	if (lean_on && rank == 0)
+		printf("(0) PELCR_LEAN: a lighter empty iteration of the loop\n");
 	if ((rank == 0) && (check_ticks != CHECKTICKS))
 		printf("(0) at most %d actions between two looks for messages (PELCR_BATCH)\n", check_ticks);
 	if (rank == 0 && (agg_scan != 16 || agg_flush != 1 || t != TICK))
