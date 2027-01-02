@@ -1111,6 +1111,16 @@ Dove stanno le cose:
     1,6 GB contro 208 / 397 / 584 MB senza; senza limite 6,2 GB in 31 s. Con `=2` a 1 M rilasciati 972.593 su 972.769,
     tempo 15,5 s contro 8,7.
 
+  - Canale fra rank (Marco, 2027-01-02): dopo il trasporto pigro chiede un canale "senza MPI per andare veloci";
+    poi obietta che lasciare MPI restringe alle macchine con memoria condivisa e si perde in portabilità, e chiede
+    se non ci siano implementazioni di MPI che la sfruttano già. Risposta: sì (Open MPI vader/sm con copia
+    singola, UCX, MPICH CH4, Intel MPI), e la scomposizione `PELCR_LATENCY` del 2026-12-29 (buffer 4,9 / viaggio 11,5
+    / coda 4,4 µs per un EOTADD a NP 64) dice che il salto è fatto dai lotti di `FunInteraction`, non dalla latenza
+    di vader. Marco: "ok facciamo queste misure". `make bench-mpi` (`tests/mpi_pingpong.c`, patch 0037): nel cloud
+    (Open MPI 4.1.6, 2 core) `MPI_Send` 64 B 0,16 µs, `MPI_Bsend` + `MPI_Improbe`/`MPI_Mrecv` 0,37 µs, 1 KB 0,22 e
+    0,43 µs, 16 KB 1,7-1,8 µs; gettone fra 2 rank 0,34 µs per salto (64 B). Da rifare su iulia, stesso socket e fra
+    socket, con vader e con UCX.
+
 ## Repository
 
 - Branch principale: `master` (`origin/HEAD -> origin/master`).

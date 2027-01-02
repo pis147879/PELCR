@@ -79,7 +79,7 @@ CFLAGS    =$(ARCHFLAGS) $(OPTFLAGS)
 CCFLAGS   = $(CFLAGS)
 FFLAGS    = $(OPTFLAGS)
 
-.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd test-lean test-safe run nf visore bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
+.PHONY: default all objects gcombustion ffi shared crypt crypto go go2 test test2 check-parallel test4 test-crypto test-nd test-lean test-safe bench-mpi run nf visore bench check-examples compare-wolfram clean linux mac docker iulia home FORCE
 
 default: gcombustion ffi
 
@@ -199,6 +199,22 @@ SAFELETTERS ?= 20
 test-safe: $(BUILDDIR)/$(EXECS)
 	$(CC) $(CFLAGS) $(OSFLAGS) -o $(BUILDDIR)/safe_differential tests/safe_differential.c $(filter-out $(BUILDDIR)/symbolic.o $(BUILDDIR)/main.o,$(OBJECTS)) $(LIB_PATH) $(LIB_LIST)
 	ulimit -s unlimited 2>/dev/null; $(BUILDDIR)/safe_differential $(SAFEPAIRS) $(SAFELETTERS) $(SAFESEED)
+
+# make bench-mpi NP=128: the floor of MPI latency on this machine (tests/mpi_pingpong.c), to compare with the
+# ~20 us of a hop of the critical chain of PELCR (agents/MEMORY.md, PELCR_LATENCY).  Ping-pong between rank 0 and
+# a rank on the same core, on the same socket and on the other socket (the placement is that of MPIRUNFLAGS),
+# with MPI_Send, MPI_Bsend and MPI_Isend, the last two received as PELCR does (MPI_Improbe + MPI_Mrecv); then a
+# token around all the ranks.  The table also goes to $(OUTDIR)/bench-mpi-<date>.txt.
+PINGITER  ?= 10000
+PINGHOPS  ?= 2000
+PINGSIZES ?= 64 128 256 1024 4096 16384 65536
+bench-mpi:
+	@mkdir -p $(BUILDDIR) $(OUTDIR)
+	$(CC) -O2 -o $(BUILDDIR)/mpi_pingpong tests/mpi_pingpong.c
+	@out=$(OUTDIR)/bench-mpi-$$(date +%Y%m%d-%H%M%S).txt; \
+	echo "$(MPIR_HOME)/bin/mpirun $(MPIRUNFLAGS) -np $(RUNNP) $(BUILDDIR)/mpi_pingpong -i $(PINGITER) -r $(PINGHOPS) $(PINGSIZES)"; \
+	$(MPIR_HOME)/bin/mpirun $(MPIRUNFLAGS) -np $(RUNNP) $(BUILDDIR)/mpi_pingpong -i $(PINGITER) -r $(PINGHOPS) $(PINGSIZES) | tee $$out; \
+	echo "table: $$out"
 
 # NDPELCR: read-back of terms with choices against nf(t) and EX(tau(t)) of the ND-PELCR model
 # (needs NDPELCR_PYTHON=.../ND-VM-PELCR/python, see agents/readback/README.md)

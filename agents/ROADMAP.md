@@ -722,6 +722,21 @@ fusione), più termini insieme nel backend.
       per coppia di rank conservato, anello pieno → coda locale (niente più `MPI_ERR_BUFFER`), ricezione dopo ogni
       azione, aggregazione tolta. Prima un micro-benchmark di ping-pong su iulia (stesso socket e fra socket),
       poi un'interfaccia unica per invii e ricezioni con l'implementazione MPI di oggi, poi `PELCR_CHAN=shm`.
+      Marco (2027-01-02): lasciare MPI restringe alle macchine con memoria condivisa e si perde in portabilità:
+      MPI resta; le implementazioni sfruttano già la memoria condivisa (Open MPI vader/sm, UCX, MPICH CH4). La
+      finestra MPI-3 condivisa solo se, dopo i passi sotto, il costo di una chiamata MPI pesasse ancora.
+- [ ] Il pavimento di MPI sulle macchine di Marco (2027-01-02, "ok facciamo queste misure"): `make bench-mpi NP=...`
+      (`tests/mpi_pingpong.c`, patch 0037): ping-pong fra il rank 0 e un rank sullo stesso core, sullo stesso socket e
+      sull'altro socket, con `MPI_Send`, `MPI_Bsend` e `MPI_Isend` ricevuti come PELCR (`MPI_Improbe` + `MPI_Mrecv`),
+      messaggi da 64 B a 64 KB; poi un gettone intorno a tutti i rank. Su iulia: con i `MPIRUNFLAGS` di
+      `Makefile.iulia`, poi con `--mca pml ucx` se c'è; prima `ompi_info | grep -i -E "btl|pml|ucx|xpmem|knem|cma"`.
+      Nel cloud (Open MPI 4.1.6, 2 core): `MPI_Send` 64 B 0,16 µs, `MPI_Bsend` ricevuto come PELCR 0,37 µs, gettone
+      0,34 µs per salto: circa 60 volte sotto i 20 µs di un salto della catena critica. Se iulia conferma, il
+      tempo è nel ciclo di PELCR (lotti di `FunInteraction`, aggregazione, copia di `MPI_Bsend`, sondaggio) e nel
+      costo di un'azione in parallelo, non in MPI.
+- [ ] Poi, restando con MPI: invio senza la copia di `MPI_Bsend` (buffer preallocati per destinazione e
+      `MPI_Isend` completata dopo), sondaggio più frequente legato alla misura del lavoro (l'invio immediato del
+      2026-12-30 faceva il 13 % di lavoro in più per l'ordine degli ADDREV), `BookTable` con chiavi in linea.
 
 Diagnosi del 2026-12-19 ("non c'è più speedup"; `OUTPUT/speedup-2026-12-19/risultati.txt`): non è una regressione
 (bisezione su dd4 a 1 e 2 rank da 2fdae2f a 5a1a54f: 2 rank sempre più lenti di 1). A 2 rank ogni azione costa
