@@ -961,6 +961,8 @@ push_now(struct messaggio *m) {
 		lout = buf[dest] + sizeof(int) + outbytes[dest];
 		outbytes[dest] += MessagePack(lout, m);
 		outcontrol[dest]++;
+		if (loopstat_on && outcontrol[dest] == 1) /* PELCR_LOOPSTAT: how long the first record waits */
+			LoopStatFirst(dest);
 
 		/*
 		  packet_action_count = outcontrol[dest];
@@ -1001,7 +1003,13 @@ push_now(struct messaggio *m) {
 
 			if (latency_on)
 				LatencySent((char *)buf[dest], packet_action_count);
-			MPI_Bsend(buf[dest], nc, MPI_CHAR, dest, DATA_TAG, MPI_COMM_WORLD);
+			{
+				long long tb = LOOPNOW();
+
+				MPI_Bsend(buf[dest], nc, MPI_CHAR, dest, DATA_TAG, MPI_COMM_WORLD);
+				if (loopstat_on)
+					LoopStatPacket(0, dest, packet_action_count, LoopNow() - tb);
+			}
 
 			/*
 		  FunReceiveMessages() ;

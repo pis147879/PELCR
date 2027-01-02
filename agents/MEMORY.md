@@ -1132,6 +1132,17 @@ Dove stanno le cose:
     pacchetti grandi fra socket costano molto (16 KB 12-13 µs, 64 KB 52-56 µs): i pacchetti di PELCR arrivano a
     40 KB.
 
+  - Patch 0039 (Marco, 2027-01-02 17:36 "si", 18:07: prima misurare il ciclo da fermo, poi le ricezioni preparate,
+    solo dopo l'ordine degli EOTADD). `PELCR_LOOPSTAT=1` e `PELCR_RECV_POST=k`, spenti per default (ROADMAP,
+    "Prestazioni e parallelismo"). `FunReceiveMessages` divisa: `ReceivePacket` elabora un pacchetto (la logica di
+    prima), la ricezione è o `MPI_Improbe` + `MPI_Mrecv` (default) o k richieste persistenti controllate ad anello;
+    `RecvPostClose` le annulla prima di `MPI_Finalize`. Le righe `loop` escono nel riepilogo del termine (frontend)
+    e per rank in una corsa semplice. Nel cloud: senza variabili dd2 I I 900, dd4 52.987 a 1 rank, dd4 a 4 rank 72
+    famiglie; con `PELCR_RECV_POST=16` dd4 a 4 rank 72 famiglie, fine pulita anche attraverso un backend;
+    `test_classes.sh` senza variabili (A, B, C a NP 1 2 4, stress a 4 e 8) 45 test, 0 FAIL. Esempio (cloud, backend
+    a 4 rank su 2 core, dd4): giri con azioni 33 µs, senza 14,6 µs; pacchetti 4,35 record, il primo aspetta 12,5 µs
+    in media; lotti di 11,3 azioni.
+
 ## Repository
 
 - Branch principale: `master` (`origin/HEAD -> origin/master`).

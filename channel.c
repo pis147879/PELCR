@@ -895,6 +895,7 @@ serve_counters(long *c) {
 	LatencyCounters(c + 29);               /* PELCR_LATENCY: summed over the ranks */
 	c[29 + LATENCY_COUNTERS] = serve_iterations;          /* summed over the ranks */
 	c[30 + LATENCY_COUNTERS] = serve_work_iterations;
+	LoopStatCounters(c + 31 + LATENCY_COUNTERS);           /* PELCR_LOOPSTAT: summed over the ranks (maxima: largest) */
 	serve_iterations = serve_work_iterations = 0;
 	eot_alone = eot_with_edge = 0;
 	edge_compositions = fires = one_optimizations = family_reductions = processed_actions = 0;
@@ -908,7 +909,7 @@ serve_counters(long *c) {
 	table_init(BookTable[size]);
 }
 
-#define SERVE_COUNTERS (31 + LATENCY_COUNTERS)
+#define SERVE_COUNTERS (31 + LATENCY_COUNTERS + LOOPSTAT_COUNTERS)
 
 static void
 serve_term_end(void) {
@@ -922,11 +923,12 @@ serve_term_end(void) {
 			int ask = 1;
 			MPI_Send(&ask, 1, MPI_INT, r, CHANNEL_STATS_TAG, MPI_COMM_WORLD);
 			MPI_Recv(c, SERVE_COUNTERS, MPI_LONG, r, CHANNEL_STATS_TAG, MPI_COMM_WORLD, &st);
-			for (k = 0; k < SERVE_COUNTERS; k++)
+			for (k = 0; k < 31 + LATENCY_COUNTERS; k++)
 				if ((k == 26) || (k == 28))
 					total[k] = (c[k] > total[k]) ? c[k] : total[k];
 				else
 					total[k] += c[k];
+			LoopStatMerge(total + 31 + LATENCY_COUNTERS, c + 31 + LATENCY_COUNTERS);
 		}
 	/* the useful time of the term: from its first actions to the last useful step of any rank */
 	total[26] = ((total[26] > 0) && (serve_term_start > 0.0)) ? total[26] - (long)(serve_term_start * 1e6) : 0;
@@ -1064,6 +1066,7 @@ ServeLoop(int port) {
 	if (rank == CH_GATEWAY)
 		serve_listen(port);
 	for (;;) {
+		long long i0 = LOOPNOW(), ir, i1, i2, i3; /* PELCR_LOOPSTAT */
 		if (rank == CH_GATEWAY)
 			serve_poll();
 		else {
@@ -1082,14 +1085,20 @@ ServeLoop(int port) {
 			long before = processed_actions;
 			double t0 = serve_clock(), t1;
 
+			ir = LOOPNOW();
 			FunReceiveMessages();
+			i1 = LOOPNOW();
 			FunInteraction();
+			if (loopstat_on)
+				LoopStatMark();
+			i2 = LOOPNOW();
 			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0)) {
 				HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
 				/* and they leave now: until 2026-12-29 they waited in the buffers through the pause below,
 				   and the ranks waiting for them with it (FunInteraction without actions only sends) */
 				FunInteraction();
 			}
+			i3 = LOOPNOW();
 			serve_iterations++;
 			if (processed_actions != before) { /* a useful step: its end, and its time */
 				serve_work_iterations++;
@@ -1097,13 +1106,19 @@ ServeLoop(int port) {
 				serve_busy += t1 - t0;
 				serve_last_work = last_activity = t1;
 			}
+			sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
+			if (rank == CH_GATEWAY)
+				ch_flush(0);
+			if (loopstat_on)
+				LoopStatIteration(processed_actions != before, i0, ir, i1, i2, i3, LoopNow());
 		}
-		sink_tick((pending_actions == 0) && (local_pending == 0)); /* the frontend sink */
-		if (rank == CH_GATEWAY)
-			ch_flush(0);
 		if ((pending_actions == 0) && (local_pending == 0) && (serve_sleep > 0)
-		    && ((serve_spin <= 0.0) || (serve_clock() - last_activity > serve_spin)))
+		    && ((serve_spin <= 0.0) || (serve_clock() - last_activity > serve_spin))) {
+			long long ip = LOOPNOW();
 			usleep(serve_sleep); /* nothing to do: do not burn the core (PELCR_SERVE_SLEEP, 0 = never) */
+			if (loopstat_on)
+				LoopStatPause(LoopNow() - ip);
+		}
 	}
 }
 
@@ -1257,6 +1272,12 @@ frontend_term(void) {
 		printf("(%d) backend loop        :  %ld iterations per rank, %ld with actions; %.2f us per iteration over the useful time\n",
 		       rank, backend_counters[29 + LATENCY_COUNTERS], backend_counters[30 + LATENCY_COUNTERS],
 		       1e6 * 1e-6 * backend_counters[26] / backend_counters[29 + LATENCY_COUNTERS]);
+	{
+		char who[32];
+
+		snprintf(who, sizeof(who), "(%d)", rank);
+		LoopStatPrint(who, backend_counters + 31 + LATENCY_COUNTERS, size); /* PELCR_LOOPSTAT, if it was on */
+	}
 	printf("(%d) final nodes         :  %d\n", rank, graph_nodes);
 	printf("(%d) cold nodes          :  %ld\n", rank, cold_nodes);
 	printf("(%d) edge compositions   :  %ld (backend)\n", rank, backend_counters[0]);

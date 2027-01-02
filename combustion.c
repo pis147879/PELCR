@@ -148,6 +148,237 @@ LatencyPrint(const char *who, const long *c) {
    the batch of the process that receives it). */
 static int check_ticks = CHECKTICKS;
 
+/* PELCR_LOOPSTAT=1 (2027-01-02, off by default): where the time of the loop goes, to explain the ~20 us of a hop
+   of the critical chain when MPI alone takes 1-2 us (make bench-mpi on 256 ranks, agents/MEMORY.md).  For each
+   iteration of the loop (ServeLoop in a backend, ComputeResult in a plain run): its time, split into receiving
+   (FunReceiveMessages), processing the actions (the loop of FunInteraction, the sends by timeout included),
+   sending the buffers at the end of the batch, hold (HoldFlush and its sends) and the rest; the iterations with
+   and without actions, with a histogram of their duration; the pauses; the packets received and sent, why they
+   left (full, timeout, end of the batch) and how long their first record waited in the buffer; the batches.
+   Each iteration reads the clock about six times (about 20 ns each): the loop is measured a little slower. */
+int loopstat_on = 0;
+static long ls[LOOPSTAT_COUNTERS];
+static long long ls_first[MAXNPROCESS];
+static long long ls_batch_act = 0, ls_batch_flush = 0; /* the calls of FunInteraction since the last mark */
+static long long ls_main_act = 0, ls_main_flush = 0;   /* the first FunInteraction of the iteration */
+/* indices in ls[] (and in the counters of a term) */
+enum {
+	LS_WORK_IT, LS_IDLE_IT, LS_WORK_NS, LS_IDLE_NS, LS_RECV_NS, LS_ACT_NS, LS_FLUSH_NS, LS_HOLD_NS, LS_REST_NS,
+	LS_PAUSES, LS_PAUSE_NS, LS_TESTS, LS_PACKETS_IN, LS_ACTIONS_IN, LS_SENT_FULL, LS_SENT_TIMEOUT, LS_SENT_BATCH,
+	LS_RECORDS_OUT, LS_AGE_NS, LS_AGE_MAX, LS_BATCHES, LS_BATCH_ACTIONS, LS_BATCH_MAX, LS_IDLE_HIST,
+	LS_WORK_HIST = LS_IDLE_HIST + 8, LS_BSEND_NS = LS_WORK_HIST + 8
+};
+
+long long
+LoopNow(void) {
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (long long)ts.tv_sec * 1000000000LL + ts.tv_nsec;
+}
+
+void
+LoopStatSetup(void) {
+	const char *v = getenv("PELCR_LOOPSTAT");
+
+	loopstat_on = (v != NULL) && (atoi(v) != 0);
+	if (loopstat_on && rank == 0)
+		printf("(0) PELCR_LOOPSTAT: the time of the loop is measured\n");
+}
+
+/* the first record of a packet toward dest enters its buffer */
+void
+LoopStatFirst(int dest) {
+	ls_first[dest] = LoopNow();
+}
+
+/* a packet leaves: cause 0 full, 1 timeout, 2 end of the batch */
+void
+LoopStatPacket(int cause, int dest, int records, long long bsend_ns) {
+	long long age = LoopNow() - ls_first[dest];
+
+	ls[(cause == 0) ? LS_SENT_FULL : (cause == 1) ? LS_SENT_TIMEOUT : LS_SENT_BATCH]++;
+	ls[LS_RECORDS_OUT] += records;
+	ls[LS_AGE_NS] += age;
+	if (age > ls[LS_AGE_MAX])
+		ls[LS_AGE_MAX] = age;
+	ls[LS_BSEND_NS] += bsend_ns;
+}
+
+static int
+ls_bucket(long long ns, long long first) {
+	int b = 0;
+
+	while (b < 7 && ns >= first) {
+		first *= 2;
+		b++;
+	}
+	return b;
+}
+
+/* after the first FunInteraction of an iteration: its time is that of the actions and of the sends at the end;
+   a later call (ServeLoop, after HoldFlush) counts as hold */
+void
+LoopStatMark(void) {
+	ls_main_act = ls_batch_act;
+	ls_main_flush = ls_batch_flush;
+	ls_batch_act = ls_batch_flush = 0;
+}
+
+/* an iteration of the loop: t0 its start, t_recv0 and t_recv the start and end of receiving, then the ends of
+   the first FunInteraction, of hold and of the rest */
+void
+LoopStatIteration(int work, long long t0, long long t_recv0, long long t_recv, long long t_act, long long t_hold,
+                  long long t_end) {
+	long long d = t_end - t0;
+
+	if (work) {
+		ls[LS_WORK_IT]++;
+		ls[LS_WORK_NS] += d;
+		ls[LS_WORK_HIST + ls_bucket(d, 1000)]++; /* <1, <2, ... <64, >=64 us */
+	} else {
+		ls[LS_IDLE_IT]++;
+		ls[LS_IDLE_NS] += d;
+		ls[LS_IDLE_HIST + ls_bucket(d, 250)]++; /* <0.25, <0.5, ... <16, >=16 us */
+	}
+	ls[LS_RECV_NS] += t_recv - t_recv0;
+	ls[LS_ACT_NS] += ls_main_act;
+	ls[LS_FLUSH_NS] += ls_main_flush;
+	ls[LS_REST_NS] += (t_recv0 - t0) + (t_act - t_recv) - ls_main_act - ls_main_flush; /* the rest of FunInteraction */
+	ls[LS_HOLD_NS] += t_hold - t_act;
+	ls[LS_REST_NS] += t_end - t_hold;
+	ls_main_act = ls_main_flush = ls_batch_act = ls_batch_flush = 0;
+}
+
+void
+LoopStatPause(long long ns) {
+	ls[LS_PAUSES]++;
+	ls[LS_PAUSE_NS] += ns;
+}
+
+static void
+ls_batch(int actions, long long act_ns, long long flush_ns) {
+	if (actions > 0) {
+		ls[LS_BATCHES]++;
+		ls[LS_BATCH_ACTIONS] += actions;
+		if (actions > ls[LS_BATCH_MAX])
+			ls[LS_BATCH_MAX] = actions;
+	}
+	ls_batch_act += act_ns;
+	ls_batch_flush += flush_ns;
+}
+
+/* the counters of this rank, then zero */
+void
+LoopStatCounters(long *c) {
+	memcpy(c, ls, sizeof(ls));
+	memset(ls, 0, sizeof(ls));
+}
+
+/* the counters of another rank summed into total (the largest for the maxima) */
+void
+LoopStatMerge(long *total, const long *c) {
+	int k;
+
+	for (k = 0; k < LOOPSTAT_COUNTERS; k++)
+		if (k == LS_AGE_MAX || k == LS_BATCH_MAX)
+			total[k] = (c[k] > total[k]) ? c[k] : total[k];
+		else
+			total[k] += c[k];
+}
+
+/* ranks: how many ranks the counters are summed over (the times are printed per rank) */
+void
+LoopStatPrint(const char *who, const long *c, long ranks) {
+	double r = (ranks > 0) ? (double)ranks : 1.0;
+	long packets_out = c[LS_SENT_FULL] + c[LS_SENT_TIMEOUT] + c[LS_SENT_BATCH];
+	int k;
+
+	if (c[LS_WORK_IT] + c[LS_IDLE_IT] == 0)
+		return;
+	printf("%s loop (PELCR_LOOPSTAT):  per rank %.0f iterations with actions (%.2f us each), %.0f without (%.3f us "
+	       "each); %.0f pauses, %.3f s\n", who, c[LS_WORK_IT] / r,
+	       c[LS_WORK_IT] ? 1e-3 * c[LS_WORK_NS] / c[LS_WORK_IT] : 0.0, c[LS_IDLE_IT] / r,
+	       c[LS_IDLE_IT] ? 1e-3 * c[LS_IDLE_NS] / c[LS_IDLE_IT] : 0.0, c[LS_PAUSES] / r, 1e-9 * c[LS_PAUSE_NS] / r);
+	printf("%s loop time per rank:  receiving %.3f s, actions %.3f s, sends at the end of a batch %.3f s, hold "
+	       "%.3f s, rest %.3f s; MPI_Bsend %.3f s of them\n", who, 1e-9 * c[LS_RECV_NS] / r, 1e-9 * c[LS_ACT_NS] / r,
+	       1e-9 * c[LS_FLUSH_NS] / r, 1e-9 * c[LS_HOLD_NS] / r, 1e-9 * c[LS_REST_NS] / r, 1e-9 * c[LS_BSEND_NS] / r);
+	printf("%s loop receive       :  %ld tests, %ld packets, %ld actions (%.2f per packet)\n", who, c[LS_TESTS],
+	       c[LS_PACKETS_IN], c[LS_ACTIONS_IN], c[LS_PACKETS_IN] ? (double)c[LS_ACTIONS_IN] / c[LS_PACKETS_IN] : 0.0);
+	printf("%s loop send          :  %ld packets full, %ld by timeout, %ld at the end of a batch; %.2f records per "
+	       "packet; the first record waited %.2f us on average, %.1f us at most\n", who, c[LS_SENT_FULL],
+	       c[LS_SENT_TIMEOUT], c[LS_SENT_BATCH], packets_out ? (double)c[LS_RECORDS_OUT] / packets_out : 0.0,
+	       packets_out ? 1e-3 * c[LS_AGE_NS] / packets_out : 0.0, 1e-3 * c[LS_AGE_MAX]);
+	printf("%s loop batches       :  %ld, %.2f actions on average, %ld at most\n", who, c[LS_BATCHES],
+	       c[LS_BATCHES] ? (double)c[LS_BATCH_ACTIONS] / c[LS_BATCHES] : 0.0, c[LS_BATCH_MAX]);
+	printf("%s loop idle iterations (us, <0.25 <0.5 <1 <2 <4 <8 <16 more):", who);
+	for (k = 0; k < 8; k++)
+		printf(" %ld", c[LS_IDLE_HIST + k]);
+	printf("\n%s loop work iterations (us, <1 <2 <4 <8 <16 <32 <64 more):", who);
+	for (k = 0; k < 8; k++)
+		printf(" %ld", c[LS_WORK_HIST + k]);
+	printf("\n");
+}
+
+/* PELCR_RECV_POST=k (2027-01-02, off by default): the packets are received by k receives posted in advance
+   (persistent, from any source), tested in the order in which they were posted, instead of MPI_Improbe +
+   MPI_Mrecv.  A probed message has already arrived with no receive posted: MPI keeps it among the unexpected
+   ones and copies it twice (make bench-mpi on 256 ranks: 0.94 us instead of 0.29 on the same socket).  The
+   order between two ranks does not change: the messages of one sender match the posted receives in the order
+   they were sent, and the receives are tested and posted again in a ring. */
+static int recv_post = -1;
+static MPI_Request *recv_req = NULL;
+static char **recv_buf = NULL;
+static int recv_head = 0;
+
+static void
+RecvPostSetup(void) {
+	const char *v = getenv("PELCR_RECV_POST");
+	int k;
+
+	recv_post = (v != NULL && atoi(v) > 0 && size > 1) ? atoi(v) : 0;
+	if (recv_post == 0)
+		return;
+	recv_req = (MPI_Request *)malloc((size_t)recv_post * sizeof(MPI_Request));
+	recv_buf = (char **)malloc((size_t)recv_post * sizeof(char *));
+	if (recv_req == NULL || recv_buf == NULL) {
+		fprintf(stderr, "(%d) PELCR_RECV_POST: no memory\n", rank);
+		exit(-1);
+	}
+	for (k = 0; k < recv_post; k++) {
+		recv_buf[k] = (char *)malloc(MESSAGE_BUFFER);
+		if (recv_buf[k] == NULL) {
+			fprintf(stderr, "(%d) PELCR_RECV_POST: no memory\n", rank);
+			exit(-1);
+		}
+		MPI_Recv_init(recv_buf[k], MESSAGE_BUFFER, MPI_CHAR, MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &recv_req[k]);
+		MPI_Start(&recv_req[k]);
+	}
+	recv_head = 0;
+	if (rank == 0)
+		printf("(0) packets received by %d receives posted in advance (PELCR_RECV_POST)\n", recv_post);
+}
+
+/* the receives posted in advance are cancelled (before MPI_Finalize) */
+void
+RecvPostClose(void) {
+	int k;
+
+	for (k = 0; k < recv_post; k++) {
+		MPI_Cancel(&recv_req[k]);
+		MPI_Wait(&recv_req[k], MPI_STATUS_IGNORE);
+		MPI_Request_free(&recv_req[k]);
+		free(recv_buf[k]);
+	}
+	if (recv_post > 0) {
+		free(recv_req);
+		free(recv_buf);
+		recv_req = NULL;
+		recv_buf = NULL;
+	}
+	recv_post = 0;
+}
+
 #define DIE_NOTICE_ACTIVE 0
 #define DIE_NOTICE_IDLE 1
 #define DIE_NOTICE_FINAL 2
@@ -1432,109 +1663,98 @@ BDumpS(struct mbuffer *b) {
 	return PendingBufferCount(b);
 }
 
-void
-FunReceiveMessages() {
-
+/* a packet of received_action_count records, from another process: its messages enter the queue of actions */
+static void
+ReceivePacket(char *packet) {
 	int received_action_count, i;
-
-	char *position;
-	int maxdim;
-
+	char *position = packet + sizeof(int);
 #if MINPRIORITY > 1
 	int priority;
 	int ub;
 #endif
 
-	if (size != 1) {
+	memcpy((char *)&received_action_count, (char *)packet, sizeof(int));
+	aggregation_cumulate += received_action_count;
+	num_receives++;
+	if (loopstat_on) {
+		ls[LS_PACKETS_IN]++;
+		ls[LS_ACTIONS_IN] += received_action_count;
+	}
+
+	/***************************************************
+	 questo pezzo di codice deve realizzare lo scheduling,
+	 l'aggregato e puntato da "position", va ora disaggregato
+	 inserendo nel buffer incoming ogni messaggio, in relazione alla
+	 euristica.
+	 ********************************/
+
+#ifdef _DEBUG
+	DEBUG_AGGREGATION {
+		printf("(%d) incoming message (of size %d)\n", rank, received_action_count);
+		fflush(stdout);
+	}
+#endif
+	for (i = 0; i < received_action_count; i++) {
+		struct messaggio rm;
+
+		position = position + MessageUnpack(&rm, position);
+		if (latency_on)
+			rm.lat_recv = LatencyNow();
+		if (ChannelForward(&rm))
+			continue;
+#if MINPRIORITY > 1
+		ub = UpperBound(&rm);
+
+		priority = floor((MINPRIORITY - 1) * (1 - (float)ub / (float)maxubound));
+
+#ifdef _DEBUG
+		DEBUG_AGGREGATION {
+			printf("(%d) ub = %d maxub = %d - priority = %d\n", rank, ub, maxubound, priority);
+			fflush(stdout);
+		}
+#endif
+
+		PushIncomingMessage(priority, &rm);
+#else
+		PushIncomingMessage(0, &rm);
+#endif
+	}
+}
+
+void
+FunReceiveMessages() {
+	if (recv_post < 0)
+		RecvPostSetup();
+	if (size != 1 && recv_post > 0) {
+		/* PELCR_RECV_POST: the receives posted in advance, in the order they were posted */
+		for (;;) {
+			int flag = 0;
+
+			MPI_Test(&recv_req[recv_head], &flag, &status);
+			if (loopstat_on)
+				ls[LS_TESTS]++;
+			if (!flag)
+				break;
+			ReceivePacket(recv_buf[recv_head]);
+			MPI_Start(&recv_req[recv_head]);
+			recv_head = (recv_head + 1) % recv_post;
+		}
+	} else if (size != 1) {
 		/* the message received is the one the probe found (a matched probe): an MPI_Recv from
 		   MPI_ANY_SOURCE could take another one, arrived in between (dd6 on iulia: the probe found
 		   a message of 1948 bytes and the receive waited forever for a big one) */
 		MPI_Message probed;
 
-		/*  int received_action_count=0; */
 		dataflag = 1;
 		MPI_Improbe(MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &dataflag, &probed, &status);
+		if (loopstat_on)
+			ls[LS_TESTS]++;
 		while (dataflag) {
-			maxdim = MESSAGE_BUFFER;
-
-			MPI_Mrecv(rbuf, maxdim, MPI_CHAR, &probed, &status);
-			position = rbuf + sizeof(int);
-
-			memcpy((char *)&received_action_count, (char *)rbuf, sizeof(int));
-			aggregation_cumulate += received_action_count;
-			num_receives++;
-
-			/*
-			 if((tempfile!=NULL)&&(!(num_receives%40)))
-			 {
-			 float now;
-			 times(&smtime);
-
-			 now = (smtime.tms_utime+smtime.tms_stime)/60.0;
-			 OUTPUT
-			 {
-			 fprintf(coldfile,"%f %d\n",now,received_action_count);
-
-			 fprintf(anamfile,"%f %ld\n",now,
-			 aggregation_cumulate/num_receives);
-
-			 fflush(coldfile);
-			 fflush(anamfile);
-			 }
-			 }
-
-			 */
-
-			/***************************************************
-			 questo pezzo di codice deve realizzare lo scheduling,
-			 l'aggregato e puntato da "position", va ora disaggregato
-			 inserendo nel buffer incoming ogni messaggio, in relazione alla
-			 euristica.
-			 ********************************/
-
-			/*
-			 printf("(%d) RCVS %d, TOTAGG %d, AGGMSG %d\n",
-			 rank,num_receives,aggregation_cumulate,received_action_count);
-			 */
-
-#ifdef _DEBUG
-			DEBUG_AGGREGATION {
-				printf("(%d) incoming message (of size %d)\n", rank, received_action_count);
-				fflush(stdout);
-			}
-#endif
-			/*  for(i= 0;i<AGGREGATIONWINDOW;i++)	   */
-
-			for (i = 0; i < received_action_count; i++) {
-				struct messaggio rm;
-
-				position = position + MessageUnpack(&rm, position);
-				if (latency_on)
-					rm.lat_recv = LatencyNow();
-				if (ChannelForward(&rm))
-					continue;
-#if MINPRIORITY > 1
-				ub = UpperBound(&rm);
-
-				priority = floor((MINPRIORITY - 1) * (1 - (float)ub / (float)maxubound));
-
-				/*
-				 ShowMessage((struct messaggio*)position);
-				 */
-
-#ifdef _DEBUG
-				DEBUG_AGGREGATION {
-					printf("(%d) ub = %d maxub = %d - priority = %d\n", rank, ub, maxubound, priority);
-					fflush(stdout);
-				}
-#endif
-
-				PushIncomingMessage(priority, &rm);
-#else
-				PushIncomingMessage(0, &rm);
-#endif
-			}
+			MPI_Mrecv(rbuf, MESSAGE_BUFFER, MPI_CHAR, &probed, &status);
+			ReceivePacket(rbuf);
 			MPI_Improbe(MPI_ANY_SOURCE, DATA_TAG, MPI_COMM_WORLD, &dataflag, &probed, &status);
+			if (loopstat_on)
+				ls[LS_TESTS]++;
 		}
 	}
 
@@ -1570,6 +1790,7 @@ FunInteraction() {
 	int batch_processed_actions = 0;
 	int nc1, packet_action_count;
 	int h;
+	long long lt0 = LOOPNOW(), lt1; /* PELCR_LOOPSTAT: the actions, then the sends at the end */
 #if MINPRIORITY > 1
 	int z;
 #endif
@@ -1788,7 +2009,13 @@ FunInteraction() {
 					/*FunReceiveMessages() ;*/
 					if (latency_on)
 						LatencySent((char *)buf[h], packet_action_count);
-					MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
+					{
+						long long tb = LOOPNOW();
+
+						MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
+						if (loopstat_on)
+							LoopStatPacket(1, h, packet_action_count, LoopNow() - tb);
+					}
 
 #ifdef _DEBUG
 					DEBUG_DISTRIBUTION {
@@ -1812,6 +2039,7 @@ FunInteraction() {
 #ifdef _DEBUG
 	fflush(stdout);
 #endif
+	lt1 = LOOPNOW();
 
 	for (h = 0; h < size; h++) {
 		/* tickcontrol[h]++;
@@ -1838,9 +2066,12 @@ FunInteraction() {
 				LatencySent((char *)buf[h], packet_action_count);
 			{
 				double t0 = MPI_Wtime();
+				long long tb = LOOPNOW();
 
 				MPI_Bsend(buf[h], nc1, MPI_CHAR, h, DATA_TAG, MPI_COMM_WORLD);
 				mpi_send_time += MPI_Wtime() - t0;
+				if (loopstat_on)
+					LoopStatPacket(2, h, packet_action_count, LoopNow() - tb);
 			}
 
 			outcontrol[h] = 0;
@@ -1848,6 +2079,8 @@ FunInteraction() {
 			tickcontrol[h] = 0;
 		}
 	}
+	if (loopstat_on)
+		ls_batch(batch_processed_actions, lt1 - lt0, LoopNow() - lt1);
 
 	loops++;
 }
@@ -1881,6 +2114,7 @@ AggregationSetup(void) {
 	if ((v = getenv("PELCR_BATCH")) != NULL && atoi(v) > 0)
 		check_ticks = atoi(v);
 	latency_on = ((v = getenv("PELCR_LATENCY")) != NULL) && (atoi(v) != 0);
+	LoopStatSetup();
 	if ((rank == 0) && (check_ticks != CHECKTICKS))
 		printf("(0) at most %d actions between two looks for messages (PELCR_BATCH)\n", check_ticks);
 	if (rank == 0 && (agg_scan != 16 || agg_flush != 1 || t != TICK))
@@ -1946,21 +2180,30 @@ ComputeResult() {
 		maxubound = 1;
 		if (!THREAD) {
 			double t0;
+			long before = processed_actions;
+			long long i0 = LOOPNOW(), i1, i2, i3; /* PELCR_LOOPSTAT */
 
 			loop_iterations++;
 			UpdateDiePendingLoad();
 			t0 = MPI_Wtime();
 			FunReceiveMessages();
 			mpi_recv_time += MPI_Wtime() - t0;
+			i1 = LOOPNOW();
 			UpdateDiePendingLoad();
 			IdleClock();
 			if (pending_actions > 0)
 				work_iterations++;
 			FunInteraction();
+			if (loopstat_on)
+				LoopStatMark();
+			i2 = LOOPNOW();
 			if ((hold_used > 0) && (pending_actions == 0) && (local_pending == 0))
 				HoldFlush(); /* PELCR_HOLD: nothing else to do, the kept edges leave */
+			i3 = LOOPNOW();
 			UpdateDieProtocol();
 			WorkEndClock();
+			if (loopstat_on)
+				LoopStatIteration(processed_actions != before, i0, i0, i1, i2, i3, LoopNow());
 		}
 		if (THREAD) {
 			exit(-1);
@@ -1981,6 +2224,7 @@ ComputeResult() {
 		idle_time += compute_end - idle_since;
 		idle_now = 0;
 	}
+	RecvPostClose(); /* PELCR_RECV_POST: the receives posted in advance, before MPI_Finalize */
 	printf("(%d) ...ending\n", rank);
 	printf("(%d) read back procedure call \n", rank);
 	read_back(principal);
@@ -2071,6 +2315,14 @@ PrintResult() {
 		       (work_end > 0.0) ? 1e3 * (compute_end - compute_start - work_end) : 0.0, work_end_protocol, work_end_mpi);
 		printf("(%d) loop iterations     :  %ld, %ld with actions; %.3f s receiving (FunReceiveMessages), %.3f s sending "
 		       "(MPI_Bsend)\n", rank, loop_iterations, work_iterations, mpi_recv_time, mpi_send_time);
+		if (loopstat_on) {
+			long lc[LOOPSTAT_COUNTERS];
+			char who[32];
+
+			LoopStatCounters(lc);
+			snprintf(who, sizeof(who), "(%d)", rank);
+			LoopStatPrint(who, lc, 1);
+		}
 		if (latency_on) {
 			long lc[LATENCY_COUNTERS];
 			char who[32];

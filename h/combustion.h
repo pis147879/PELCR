@@ -57,6 +57,23 @@ typedef struct mwbuf {
 
 _Static_assert(offsetof(mwbuf, l) == sizeof(weight), "mwbuf: letters right after the header");
 
+/* PELCR_LOOPSTAT, where the time of the loop goes (combustion.c) */
+#define LOOPSTAT_COUNTERS 40
+extern int loopstat_on;
+long long LoopNow(void);
+#define LOOPNOW() (loopstat_on ? LoopNow() : 0LL)
+void LoopStatSetup(void);
+void LoopStatFirst(int dest);
+void LoopStatPacket(int cause, int dest, int records, long long bsend_ns);
+void LoopStatMark(void);
+void LoopStatIteration(int work, long long t0, long long t_recv0, long long t_recv, long long t_act, long long t_hold,
+                       long long t_end);
+void RecvPostClose(void);
+void LoopStatPause(long long ns);
+void LoopStatCounters(long *c);
+void LoopStatMerge(long *total, const long *c);
+void LoopStatPrint(const char *who, const long *c, long ranks);
+
 /* a message in the queues of a process; between processes it travels as a record of the
    length of its weight (MessagePack, h/message.h) */
 struct messaggio {

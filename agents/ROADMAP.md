@@ -737,6 +737,19 @@ fusione), più termini insieme nel backend.
       2 socket × 64 core × 2 thread, Open MPI 4.1.4, flag di `Makefile.iulia`), 64 B, mediane: stesso socket
       `MPI_Send` 0,29 µs, `MPI_Bsend` ricevuto come PELCR 0,94, `MPI_Isend` 0,83; altro socket 1,29 / 1,74 / 1,74;
       stesso core 0,37 / 1,82 / 1,53; gettone su 256 rank 1,4-1,6 µs per salto. Confermato: MPI fa 1-2 µs su 20.
+- [ ] Dove va il tempo del ciclo (Marco, 2027-01-02: "si"; patch 0039, spenti per default). `PELCR_LOOPSTAT=1`:
+      per ogni giro del ciclo (ServeLoop, ComputeResult) il tempo diviso in ricezione, azioni, invii a fine lotto,
+      hold e resto; giri con e senza azioni con l'istogramma della durata; pause; pacchetti ricevuti e spediti, per
+      quale causa (pieno, timeout, fine lotto) e quanto ha aspettato il primo record; lotti. Nel riepilogo del
+      termine del frontend (righe `loop`), e per rank in una corsa semplice. `PELCR_RECV_POST=k`: i pacchetti
+      ricevuti da k ricezioni persistenti preparate in anticipo, controllate nell'ordine in cui sono state
+      preparate, invece di `MPI_Improbe` + `MPI_Mrecv` (stesso ordine fra due rank; `make bench-mpi`: 0,94 µs contro
+      0,29 nello stesso socket). Da lanciare su iulia: dd7 a NP 127, default contro `PELCR_LOOPSTAT=1,PELCR_LATENCY=1`
+      e con in più `PELCR_RECV_POST=16`.
+- [ ] Mappatura dei rank su iulia: la prova generale del 2027-01-01 (thread hardware, flag di vader) dà dd7 a NP 127
+      in 184,6 s; il 2026-12-30, legati ai core (`--bind-to core --map-by core`), 95,8-99,1 s. Con la mappatura per
+      thread hardware due rank stanno su un core già a NP 127 (`make bench-mpi`: sullo stesso core il sondaggio
+      dell'altro thread porta un messaggio da 0,37 a 1,5-1,8 µs). Da rifare le due mappature nello stesso giro.
 - [ ] Poi, restando con MPI: invio senza la copia di `MPI_Bsend` (buffer preallocati per destinazione e
       `MPI_Isend` completata dopo), sondaggio più frequente legato alla misura del lavoro (l'invio immediato del
       2026-12-30 faceva il 13 % di lavoro in più per l'ordine degli ADDREV), `BookTable` con chiavi in linea.
